@@ -663,6 +663,27 @@ internal interface UniffiCallbackInterfaceClipboardProviderMethod1 : com.sun.jna
 internal interface UniffiCallbackInterfaceEventListenerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`event`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceInputReceiverMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceInputReceiverMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceInputReceiverMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceInputReceiverMethod3 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`x`: Int,`y`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceInputReceiverMethod4 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`button`: RustBuffer.ByValue,`down`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceInputReceiverMethod5 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`dx`: Double,`dy`: Double,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceInputReceiverMethod6 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`code`: Int,`down`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 @Structure.FieldOrder("getText", "setText", "uniffiFree")
 internal open class UniffiVTableCallbackInterfaceClipboardProvider(
     @JvmField internal var `getText`: UniffiCallbackInterfaceClipboardProviderMethod0? = null,
@@ -698,6 +719,67 @@ internal open class UniffiVTableCallbackInterfaceEventListener(
     }
 
 }
+@Structure.FieldOrder("blocked", "screenSize", "stop", "pointerMoved", "button", "scroll", "key", "uniffiFree")
+internal open class UniffiVTableCallbackInterfaceInputReceiver(
+    @JvmField internal var `blocked`: UniffiCallbackInterfaceInputReceiverMethod0? = null,
+    @JvmField internal var `screenSize`: UniffiCallbackInterfaceInputReceiverMethod1? = null,
+    @JvmField internal var `stop`: UniffiCallbackInterfaceInputReceiverMethod2? = null,
+    @JvmField internal var `pointerMoved`: UniffiCallbackInterfaceInputReceiverMethod3? = null,
+    @JvmField internal var `button`: UniffiCallbackInterfaceInputReceiverMethod4? = null,
+    @JvmField internal var `scroll`: UniffiCallbackInterfaceInputReceiverMethod5? = null,
+    @JvmField internal var `key`: UniffiCallbackInterfaceInputReceiverMethod6? = null,
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+) : Structure() {
+    class UniffiByValue(
+        `blocked`: UniffiCallbackInterfaceInputReceiverMethod0? = null,
+        `screenSize`: UniffiCallbackInterfaceInputReceiverMethod1? = null,
+        `stop`: UniffiCallbackInterfaceInputReceiverMethod2? = null,
+        `pointerMoved`: UniffiCallbackInterfaceInputReceiverMethod3? = null,
+        `button`: UniffiCallbackInterfaceInputReceiverMethod4? = null,
+        `scroll`: UniffiCallbackInterfaceInputReceiverMethod5? = null,
+        `key`: UniffiCallbackInterfaceInputReceiverMethod6? = null,
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    ): UniffiVTableCallbackInterfaceInputReceiver(`blocked`,`screenSize`,`stop`,`pointerMoved`,`button`,`scroll`,`key`,`uniffiFree`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceInputReceiver) {
+        `blocked` = other.`blocked`
+        `screenSize` = other.`screenSize`
+        `stop` = other.`stop`
+        `pointerMoved` = other.`pointerMoved`
+        `button` = other.`button`
+        `scroll` = other.`scroll`
+        `key` = other.`key`
+        `uniffiFree` = other.`uniffiFree`
+    }
+
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -826,6 +908,7 @@ internal interface UniffiLib : Library {
                 uniffiCheckApiChecksums(lib)
                 uniffiCallbackInterfaceClipboardProvider.register(lib)
                 uniffiCallbackInterfaceEventListener.register(lib)
+                uniffiCallbackInterfaceInputReceiver.register(lib)
                 }
         }
         
@@ -849,8 +932,10 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_continuity_ffi_fn_free_continuityengine(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_continuity_ffi_fn_constructor_continuityengine_start(`identityDer`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`dataDir`: RustBuffer.ByValue,`receivedFilesDir`: RustBuffer.ByValue,`clipboard`: Pointer,`listener`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_continuity_ffi_fn_constructor_continuityengine_start(`identityDer`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`dataDir`: RustBuffer.ByValue,`receivedFilesDir`: RustBuffer.ByValue,`clipboard`: Pointer,`listener`: Pointer,`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
+    fun uniffi_continuity_ffi_fn_method_continuityengine_announce_input_sharing_ready(`ptr`: Pointer,`peerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_continuity_ffi_fn_method_continuityengine_cancel_transfer(`ptr`: Pointer,`transferId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_continuity_ffi_fn_method_continuityengine_confirm_pairing(`ptr`: Pointer,`peerId`: RustBuffer.ByValue,`accept`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -858,6 +943,8 @@ internal interface UniffiLib : Library {
     fun uniffi_continuity_ffi_fn_method_continuityengine_disconnect_peer(`ptr`: Pointer,`peerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_continuity_ffi_fn_method_continuityengine_end_remote_control_session(`ptr`: Pointer,`peerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuity_ffi_fn_method_continuityengine_notification_gone(`ptr`: Pointer,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_continuity_ffi_fn_method_continuityengine_reconnect_peer(`ptr`: Pointer,`peerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -885,7 +972,13 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_continuity_ffi_fn_method_continuityengine_set_received_files_dir(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_continuity_ffi_fn_method_continuityengine_set_remote_control_allowed(`ptr`: Pointer,`peerId`: RustBuffer.ByValue,`allowed`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuity_ffi_fn_method_continuityengine_set_send_notifications(`ptr`: Pointer,`peerId`: RustBuffer.ByValue,`send`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_continuity_ffi_fn_method_continuityengine_set_unlock_allowed(`ptr`: Pointer,`peerId`: RustBuffer.ByValue,`allowed`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuity_ffi_fn_method_continuityengine_share_notification(`ptr`: Pointer,`notification`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_continuity_ffi_fn_clone_eventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
@@ -894,6 +987,26 @@ internal interface UniffiLib : Library {
     fun uniffi_continuity_ffi_fn_init_callback_vtable_eventlistener(`vtable`: UniffiVTableCallbackInterfaceEventListener,
     ): Unit
     fun uniffi_continuity_ffi_fn_method_eventlistener_on_event(`ptr`: Pointer,`event`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuity_ffi_fn_clone_inputreceiver(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): Pointer
+    fun uniffi_continuity_ffi_fn_free_inputreceiver(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuity_ffi_fn_init_callback_vtable_inputreceiver(`vtable`: UniffiVTableCallbackInterfaceInputReceiver,
+    ): Unit
+    fun uniffi_continuity_ffi_fn_method_inputreceiver_blocked(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_continuity_ffi_fn_method_inputreceiver_screen_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_continuity_ffi_fn_method_inputreceiver_stop(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuity_ffi_fn_method_inputreceiver_pointer_moved(`ptr`: Pointer,`x`: Int,`y`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuity_ffi_fn_method_inputreceiver_button(`ptr`: Pointer,`button`: RustBuffer.ByValue,`down`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuity_ffi_fn_method_inputreceiver_scroll(`ptr`: Pointer,`dx`: Double,`dy`: Double,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuity_ffi_fn_method_inputreceiver_key(`ptr`: Pointer,`code`: Int,`down`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_continuity_ffi_fn_func_device_id_for(`identityDer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1023,6 +1136,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_continuity_ffi_checksum_method_clipboardprovider_set_text(
     ): Short
+    fun uniffi_continuity_ffi_checksum_method_continuityengine_announce_input_sharing_ready(
+    ): Short
     fun uniffi_continuity_ffi_checksum_method_continuityengine_cancel_transfer(
     ): Short
     fun uniffi_continuity_ffi_checksum_method_continuityengine_confirm_pairing(
@@ -1030,6 +1145,8 @@ internal interface UniffiLib : Library {
     fun uniffi_continuity_ffi_checksum_method_continuityengine_disconnect_peer(
     ): Short
     fun uniffi_continuity_ffi_checksum_method_continuityengine_end_remote_control_session(
+    ): Short
+    fun uniffi_continuity_ffi_checksum_method_continuityengine_notification_gone(
     ): Short
     fun uniffi_continuity_ffi_checksum_method_continuityengine_reconnect_peer(
     ): Short
@@ -1057,9 +1174,29 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_continuity_ffi_checksum_method_continuityengine_set_received_files_dir(
     ): Short
+    fun uniffi_continuity_ffi_checksum_method_continuityengine_set_remote_control_allowed(
+    ): Short
+    fun uniffi_continuity_ffi_checksum_method_continuityengine_set_send_notifications(
+    ): Short
     fun uniffi_continuity_ffi_checksum_method_continuityengine_set_unlock_allowed(
     ): Short
+    fun uniffi_continuity_ffi_checksum_method_continuityengine_share_notification(
+    ): Short
     fun uniffi_continuity_ffi_checksum_method_eventlistener_on_event(
+    ): Short
+    fun uniffi_continuity_ffi_checksum_method_inputreceiver_blocked(
+    ): Short
+    fun uniffi_continuity_ffi_checksum_method_inputreceiver_screen_size(
+    ): Short
+    fun uniffi_continuity_ffi_checksum_method_inputreceiver_stop(
+    ): Short
+    fun uniffi_continuity_ffi_checksum_method_inputreceiver_pointer_moved(
+    ): Short
+    fun uniffi_continuity_ffi_checksum_method_inputreceiver_button(
+    ): Short
+    fun uniffi_continuity_ffi_checksum_method_inputreceiver_scroll(
+    ): Short
+    fun uniffi_continuity_ffi_checksum_method_inputreceiver_key(
     ): Short
     fun uniffi_continuity_ffi_checksum_constructor_continuityengine_start(
     ): Short
@@ -1095,6 +1232,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_continuity_ffi_checksum_method_clipboardprovider_set_text() != 26707.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_announce_input_sharing_ready() != 52894.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_cancel_transfer() != 50079.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1107,13 +1247,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_end_remote_control_session() != 39245.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_notification_gone() != 30511.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_reconnect_peer() != 56890.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_refresh_discovery() != 59286.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_request_remote_control() != 15704.toShort()) {
+    if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_request_remote_control() != 28385.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_request_screen_lock() != 48563.toShort()) {
@@ -1122,7 +1265,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_reset() != 40739.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_respond_to_remote_control_request() != 44318.toShort()) {
+    if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_respond_to_remote_control_request() != 7174.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_revoke_device() != 18662.toShort()) {
@@ -1146,13 +1289,43 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_set_received_files_dir() != 55347.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_set_remote_control_allowed() != 61062.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_set_send_notifications() != 35010.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_set_unlock_allowed() != 56413.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuity_ffi_checksum_method_continuityengine_share_notification() != 8659.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuity_ffi_checksum_method_eventlistener_on_event() != 22386.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_continuity_ffi_checksum_constructor_continuityengine_start() != 46756.toShort()) {
+    if (lib.uniffi_continuity_ffi_checksum_method_inputreceiver_blocked() != 59671.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuity_ffi_checksum_method_inputreceiver_screen_size() != 19717.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuity_ffi_checksum_method_inputreceiver_stop() != 40719.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuity_ffi_checksum_method_inputreceiver_pointer_moved() != 38317.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuity_ffi_checksum_method_inputreceiver_button() != 16949.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuity_ffi_checksum_method_inputreceiver_scroll() != 49851.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuity_ffi_checksum_method_inputreceiver_key() != 53934.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuity_ffi_checksum_constructor_continuityengine_start() != 12770.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1921,6 +2094,13 @@ public object FfiConverterTypeClipboardProvider: FfiConverter<ClipboardProvider,
 public interface ContinuityEngineInterface {
     
     /**
+     * This phone would now take a keyboard and mouse when it wouldn't
+     * before, so a computer that has it placed can ask again right away:
+     * tells `peer_id`, or every connected computer when it's `None`.
+     */
+    fun `announceInputSharingReady`(`peerId`: kotlin.String?)
+    
+    /**
      * Stops a file transfer under way, sending or receiving — the
      * `transfer_id` from its `FileSending`/`FileReceiving`. The other
      * device stops too when it can, and both report it with
@@ -1946,6 +2126,12 @@ public interface ContinuityEngineInterface {
     fun `endRemoteControlSession`(`peerId`: kotlin.String)
     
     /**
+     * That notification is gone from this device. Fine to call for every
+     * one that goes: keys never shared are ignored.
+     */
+    fun `notificationGone`(`key`: kotlin.String)
+    
+    /**
      * Re-dials a peer previously dropped with `disconnect_peer`. Emits
      * `FfiSyncEvent::ReconnectFailed` (not an error return — this is
      * fire-and-forget like every other command) if the engine has no
@@ -1964,8 +2150,7 @@ public interface ContinuityEngineInterface {
     /**
      * Asks a connected, trusted peer for permission to control its
      * keyboard, mouse, and screen. Only meaningful against a desktop
-     * peer (macOS/Windows) — Android/iOS peers always auto-decline
-     * (see `NoopRemoteControlHost` above). Emits
+     * peer — a phone doesn't show its screen and always declines. Emits
      * `FfiSyncEvent::RemoteControlDeclined` if refused,
      * `FfiSyncEvent::RemoteControlSessionStarted` once accepted, after
      * which `FfiSyncEvent::ScreenFrameReceived` starts arriving and
@@ -1990,12 +2175,9 @@ public interface ContinuityEngineInterface {
     
     /**
      * Answers an inbound `FfiSyncEvent::RemoteControlRequested` from
-     * `peer_id` — call this from whatever UI showed the user that
-     * request. Only relevant if this device itself has a real
-     * `RemoteControlHost` wired in, which today means never on
-     * Android/iOS (see `NoopRemoteControlHost` above) — exposed anyway
-     * for symmetry and because a shared UniFFI surface shouldn't assume
-     * which side of a session any given build is on.
+     * `peer_id`: a computer that would like to use this phone with its
+     * keyboard and mouse. Yes is remembered; see
+     * `set_remote_control_allowed`.
      */
     fun `respondToRemoteControlRequest`(`peerId`: kotlin.String, `accept`: kotlin.Boolean)
     
@@ -2051,12 +2233,35 @@ public interface ContinuityEngineInterface {
     fun `setReceivedFilesDir`(`path`: kotlin.String)
     
     /**
+     * Whether `peer_id` may use this phone with its keyboard and mouse
+     * without asking. Turning it off doesn't end a session already going
+     * (`end_remote_control_session` does). Confirmed by
+     * `FfiSyncEvent::RemoteControlAllowedChanged`.
+     */
+    fun `setRemoteControlAllowed`(`peerId`: kotlin.String, `allowed`: kotlin.Boolean)
+    
+    /**
+     * Whether this device's notifications are sent to `peer_id`. Confirmed
+     * by `FfiSyncEvent::NotificationSharingChanged`.
+     */
+    fun `setSendNotifications`(`peerId`: kotlin.String, `send`: kotlin.Boolean)
+    
+    /**
      * Turns remote unlock of *this* device on/off for one peer. Exposed
      * for symmetry like `respond_to_remote_control_request` — a phone
      * wires in `NoopScreenLockController`, so there's nothing to unlock
      * here today.
      */
     fun `setUnlockAllowed`(`peerId`: kotlin.String, `allowed`: kotlin.Boolean)
+    
+    /**
+     * Shares one of this device's notifications with every connected peer
+     * that's allowed to have them (`set_send_notifications`) and shows
+     * them. Leave out beforehand whatever the user doesn't share. Called
+     * again with the same `key` when it changes; an identical one isn't
+     * sent twice.
+     */
+    fun `shareNotification`(`notification`: FfiNotificationInfo)
     
     companion object
 }
@@ -2150,6 +2355,22 @@ open class ContinuityEngine: Disposable, AutoCloseable, ContinuityEngineInterfac
 
     
     /**
+     * This phone would now take a keyboard and mouse when it wouldn't
+     * before, so a computer that has it placed can ask again right away:
+     * tells `peer_id`, or every connected computer when it's `None`.
+     */override fun `announceInputSharingReady`(`peerId`: kotlin.String?)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_continuityengine_announce_input_sharing_ready(
+        it, FfiConverterOptionalString.lower(`peerId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Stops a file transfer under way, sending or receiving — the
      * `transfer_id` from its `FileSending`/`FileReceiving`. The other
      * device stops too when it can, and both report it with
@@ -2211,6 +2432,21 @@ open class ContinuityEngine: Disposable, AutoCloseable, ContinuityEngineInterfac
 
     
     /**
+     * That notification is gone from this device. Fine to call for every
+     * one that goes: keys never shared are ignored.
+     */override fun `notificationGone`(`key`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_continuityengine_notification_gone(
+        it, FfiConverterString.lower(`key`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Re-dials a peer previously dropped with `disconnect_peer`. Emits
      * `FfiSyncEvent::ReconnectFailed` (not an error return — this is
      * fire-and-forget like every other command) if the engine has no
@@ -2247,8 +2483,7 @@ open class ContinuityEngine: Disposable, AutoCloseable, ContinuityEngineInterfac
     /**
      * Asks a connected, trusted peer for permission to control its
      * keyboard, mouse, and screen. Only meaningful against a desktop
-     * peer (macOS/Windows) — Android/iOS peers always auto-decline
-     * (see `NoopRemoteControlHost` above). Emits
+     * peer — a phone doesn't show its screen and always declines. Emits
      * `FfiSyncEvent::RemoteControlDeclined` if refused,
      * `FfiSyncEvent::RemoteControlSessionStarted` once accepted, after
      * which `FfiSyncEvent::ScreenFrameReceived` starts arriving and
@@ -2300,12 +2535,9 @@ open class ContinuityEngine: Disposable, AutoCloseable, ContinuityEngineInterfac
     
     /**
      * Answers an inbound `FfiSyncEvent::RemoteControlRequested` from
-     * `peer_id` — call this from whatever UI showed the user that
-     * request. Only relevant if this device itself has a real
-     * `RemoteControlHost` wired in, which today means never on
-     * Android/iOS (see `NoopRemoteControlHost` above) — exposed anyway
-     * for symmetry and because a shared UniFFI surface shouldn't assume
-     * which side of a session any given build is on.
+     * `peer_id`: a computer that would like to use this phone with its
+     * keyboard and mouse. Yes is remembered; see
+     * `set_remote_control_allowed`.
      */override fun `respondToRemoteControlRequest`(`peerId`: kotlin.String, `accept`: kotlin.Boolean)
         = 
     callWithPointer {
@@ -2433,6 +2665,38 @@ open class ContinuityEngine: Disposable, AutoCloseable, ContinuityEngineInterfac
 
     
     /**
+     * Whether `peer_id` may use this phone with its keyboard and mouse
+     * without asking. Turning it off doesn't end a session already going
+     * (`end_remote_control_session` does). Confirmed by
+     * `FfiSyncEvent::RemoteControlAllowedChanged`.
+     */override fun `setRemoteControlAllowed`(`peerId`: kotlin.String, `allowed`: kotlin.Boolean)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_continuityengine_set_remote_control_allowed(
+        it, FfiConverterString.lower(`peerId`),FfiConverterBoolean.lower(`allowed`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Whether this device's notifications are sent to `peer_id`. Confirmed
+     * by `FfiSyncEvent::NotificationSharingChanged`.
+     */override fun `setSendNotifications`(`peerId`: kotlin.String, `send`: kotlin.Boolean)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_continuityengine_set_send_notifications(
+        it, FfiConverterString.lower(`peerId`),FfiConverterBoolean.lower(`send`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Turns remote unlock of *this* device on/off for one peer. Exposed
      * for symmetry like `respond_to_remote_control_request` — a phone
      * wires in `NoopScreenLockController`, so there's nothing to unlock
@@ -2443,6 +2707,24 @@ open class ContinuityEngine: Disposable, AutoCloseable, ContinuityEngineInterfac
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_continuityengine_set_unlock_allowed(
         it, FfiConverterString.lower(`peerId`),FfiConverterBoolean.lower(`allowed`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Shares one of this device's notifications with every connected peer
+     * that's allowed to have them (`set_send_notifications`) and shows
+     * them. Leave out beforehand whatever the user doesn't share. Called
+     * again with the same `key` when it changes; an identical one isn't
+     * sent twice.
+     */override fun `shareNotification`(`notification`: FfiNotificationInfo)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_continuityengine_share_notification(
+        it, FfiConverterTypeFfiNotificationInfo.lower(`notification`),_status)
 }
     }
     
@@ -2462,13 +2744,15 @@ open class ContinuityEngine: Disposable, AutoCloseable, ContinuityEngineInterfac
      * in Android Keystore-backed storage or the real iOS Keychain (create
      * one on first run with `generate_identity_der()`), and `data_dir` is
      * the app's own sandboxed storage directory (`Context.filesDir` /
-     * `FileManager` application support URL).
+     * `FileManager` application support URL). With `input`, computers can
+     * use this phone with their keyboard and mouse; `None` (iOS) declines
+     * them.
      */
-    @Throws(FfiException::class) fun `start`(`identityDer`: kotlin.ByteArray, `profile`: kotlin.String, `deviceName`: kotlin.String, `dataDir`: kotlin.String, `receivedFilesDir`: kotlin.String, `clipboard`: ClipboardProvider, `listener`: EventListener): ContinuityEngine {
+    @Throws(FfiException::class) fun `start`(`identityDer`: kotlin.ByteArray, `profile`: kotlin.String, `deviceName`: kotlin.String, `dataDir`: kotlin.String, `receivedFilesDir`: kotlin.String, `clipboard`: ClipboardProvider, `listener`: EventListener, `input`: InputReceiver?): ContinuityEngine {
             return FfiConverterTypeContinuityEngine.lift(
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_constructor_continuityengine_start(
-        FfiConverterByteArray.lower(`identityDer`),FfiConverterString.lower(`profile`),FfiConverterString.lower(`deviceName`),FfiConverterString.lower(`dataDir`),FfiConverterString.lower(`receivedFilesDir`),FfiConverterTypeClipboardProvider.lower(`clipboard`),FfiConverterTypeEventListener.lower(`listener`),_status)
+        FfiConverterByteArray.lower(`identityDer`),FfiConverterString.lower(`profile`),FfiConverterString.lower(`deviceName`),FfiConverterString.lower(`dataDir`),FfiConverterString.lower(`receivedFilesDir`),FfiConverterTypeClipboardProvider.lower(`clipboard`),FfiConverterTypeEventListener.lower(`listener`),FfiConverterOptionalTypeInputReceiver.lower(`input`),_status)
 }
     )
     }
@@ -2787,6 +3071,480 @@ public object FfiConverterTypeEventListener: FfiConverter<EventListener, Pointer
 }
 
 
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Implemented by the host app to act on a computer's keyboard and mouse.
+ * Calls come one at a time, from the engine's threads, and must return
+ * quickly.
+ */
+public interface InputReceiver {
+    
+    /**
+     * Why input can't be taken right now (the user hasn't turned it on),
+     * put to follow "<this phone> can't take a keyboard and mouse: ".
+     * `None` when it can.
+     */
+    fun `blocked`(): kotlin.String?
+    
+    fun `screenSize`(): FfiScreenSize?
+    
+    /**
+     * The last computer is gone: let go of everything held, hide the pointer.
+     */
+    fun `stop`()
+    
+    /**
+     * The pointer is now here, in whole pixels of `screen_size`.
+     */
+    fun `pointerMoved`(`x`: kotlin.UInt, `y`: kotlin.UInt)
+    
+    fun `button`(`button`: FfiMouseButton, `down`: kotlin.Boolean)
+    
+    /**
+     * How far to scroll, positive towards the bottom right as a finger
+     * dragging the content would move.
+     */
+    fun `scroll`(`dx`: kotlin.Double, `dy`: kotlin.Double)
+    
+    /**
+     * An Android `KeyEvent.KEYCODE_*`. A held key repeats its `down`.
+     */
+    fun `key`(`code`: kotlin.UInt, `down`: kotlin.Boolean)
+    
+    companion object
+}
+
+/**
+ * Implemented by the host app to act on a computer's keyboard and mouse.
+ * Calls come one at a time, from the engine's threads, and must return
+ * quickly.
+ */
+open class InputReceiverImpl: Disposable, AutoCloseable, InputReceiver {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_free_inputreceiver(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_clone_inputreceiver(pointer!!, status)
+        }
+    }
+
+    
+    /**
+     * Why input can't be taken right now (the user hasn't turned it on),
+     * put to follow "<this phone> can't take a keyboard and mouse: ".
+     * `None` when it can.
+     */override fun `blocked`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_inputreceiver_blocked(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `screenSize`(): FfiScreenSize? {
+            return FfiConverterOptionalTypeFfiScreenSize.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_inputreceiver_screen_size(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The last computer is gone: let go of everything held, hide the pointer.
+     */override fun `stop`()
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_inputreceiver_stop(
+        it, _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The pointer is now here, in whole pixels of `screen_size`.
+     */override fun `pointerMoved`(`x`: kotlin.UInt, `y`: kotlin.UInt)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_inputreceiver_pointer_moved(
+        it, FfiConverterUInt.lower(`x`),FfiConverterUInt.lower(`y`),_status)
+}
+    }
+    
+    
+
+    override fun `button`(`button`: FfiMouseButton, `down`: kotlin.Boolean)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_inputreceiver_button(
+        it, FfiConverterTypeFfiMouseButton.lower(`button`),FfiConverterBoolean.lower(`down`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * How far to scroll, positive towards the bottom right as a finger
+     * dragging the content would move.
+     */override fun `scroll`(`dx`: kotlin.Double, `dy`: kotlin.Double)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_inputreceiver_scroll(
+        it, FfiConverterDouble.lower(`dx`),FfiConverterDouble.lower(`dy`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * An Android `KeyEvent.KEYCODE_*`. A held key repeats its `down`.
+     */override fun `key`(`code`: kotlin.UInt, `down`: kotlin.Boolean)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuity_ffi_fn_method_inputreceiver_key(
+        it, FfiConverterUInt.lower(`code`),FfiConverterBoolean.lower(`down`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+    
+    companion object
+    
+}
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceInputReceiver {
+    internal object `blocked`: UniffiCallbackInterfaceInputReceiverMethod0 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeInputReceiver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`blocked`(
+                )
+            }
+            val writeReturn = { value: kotlin.String? -> uniffiOutReturn.setValue(FfiConverterOptionalString.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `screenSize`: UniffiCallbackInterfaceInputReceiverMethod1 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeInputReceiver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`screenSize`(
+                )
+            }
+            val writeReturn = { value: FfiScreenSize? -> uniffiOutReturn.setValue(FfiConverterOptionalTypeFfiScreenSize.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `stop`: UniffiCallbackInterfaceInputReceiverMethod2 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeInputReceiver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`stop`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `pointerMoved`: UniffiCallbackInterfaceInputReceiverMethod3 {
+        override fun callback(`uniffiHandle`: Long,`x`: Int,`y`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeInputReceiver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`pointerMoved`(
+                    FfiConverterUInt.lift(`x`),
+                    FfiConverterUInt.lift(`y`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `button`: UniffiCallbackInterfaceInputReceiverMethod4 {
+        override fun callback(`uniffiHandle`: Long,`button`: RustBuffer.ByValue,`down`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeInputReceiver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`button`(
+                    FfiConverterTypeFfiMouseButton.lift(`button`),
+                    FfiConverterBoolean.lift(`down`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `scroll`: UniffiCallbackInterfaceInputReceiverMethod5 {
+        override fun callback(`uniffiHandle`: Long,`dx`: Double,`dy`: Double,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeInputReceiver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`scroll`(
+                    FfiConverterDouble.lift(`dx`),
+                    FfiConverterDouble.lift(`dy`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `key`: UniffiCallbackInterfaceInputReceiverMethod6 {
+        override fun callback(`uniffiHandle`: Long,`code`: Int,`down`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeInputReceiver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`key`(
+                    FfiConverterUInt.lift(`code`),
+                    FfiConverterBoolean.lift(`down`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeInputReceiver.handleMap.remove(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceInputReceiver.UniffiByValue(
+        `blocked`,
+        `screenSize`,
+        `stop`,
+        `pointerMoved`,
+        `button`,
+        `scroll`,
+        `key`,
+        uniffiFree,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_continuity_ffi_fn_init_callback_vtable_inputreceiver(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeInputReceiver: FfiConverter<InputReceiver, Pointer> {
+    internal val handleMap = UniffiHandleMap<InputReceiver>()
+
+    override fun lower(value: InputReceiver): Pointer {
+        return Pointer(handleMap.insert(value))
+    }
+
+    override fun lift(value: Pointer): InputReceiver {
+        return InputReceiverImpl(value)
+    }
+
+    override fun read(buf: ByteBuffer): InputReceiver {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: InputReceiver) = 8UL
+
+    override fun write(value: InputReceiver, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
 
 data class FfiDeviceInfo (
     var `id`: kotlin.String, 
@@ -2828,6 +3586,61 @@ public object FfiConverterTypeFfiDeviceInfo: FfiConverterRustBuffer<FfiDeviceInf
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`platform`, buf)
             FfiConverterUInt.write(value.`protocolVersion`, buf)
+    }
+}
+
+
+
+/**
+ * Mirrors `continuity_proto::NotificationInfo`.
+ */
+data class FfiNotificationInfo (
+    /**
+     * Identifies the notification on the device it's from
+     * (`StatusBarNotification.key` on Android).
+     */
+    var `key`: kotlin.String, 
+    var `appId`: kotlin.String, 
+    var `appName`: kotlin.String, 
+    var `title`: kotlin.String?, 
+    var `text`: kotlin.String?, 
+    var `silent`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiNotificationInfo: FfiConverterRustBuffer<FfiNotificationInfo> {
+    override fun read(buf: ByteBuffer): FfiNotificationInfo {
+        return FfiNotificationInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiNotificationInfo) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`appId`) +
+            FfiConverterString.allocationSize(value.`appName`) +
+            FfiConverterOptionalString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`text`) +
+            FfiConverterBoolean.allocationSize(value.`silent`)
+    )
+
+    override fun write(value: FfiNotificationInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`appId`, buf)
+            FfiConverterString.write(value.`appName`, buf)
+            FfiConverterOptionalString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`text`, buf)
+            FfiConverterBoolean.write(value.`silent`, buf)
     }
 }
 
@@ -2912,6 +3725,41 @@ public object FfiConverterTypeFfiNowPlayingInfo: FfiConverterRustBuffer<FfiNowPl
             FfiConverterULong.write(value.`positionMs`, buf)
             FfiConverterULong.write(value.`durationMs`, buf)
             FfiConverterOptionalFloat.write(value.`volumePercent`, buf)
+    }
+}
+
+
+
+/**
+ * A screen in pixels, the way it's turned right now.
+ */
+data class FfiScreenSize (
+    var `width`: kotlin.UInt, 
+    var `height`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiScreenSize: FfiConverterRustBuffer<FfiScreenSize> {
+    override fun read(buf: ByteBuffer): FfiScreenSize {
+        return FfiScreenSize(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiScreenSize) = (
+            FfiConverterUInt.allocationSize(value.`width`) +
+            FfiConverterUInt.allocationSize(value.`height`)
+    )
+
+    override fun write(value: FfiScreenSize, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`width`, buf)
+            FfiConverterUInt.write(value.`height`, buf)
     }
 }
 
@@ -3641,6 +4489,7 @@ sealed class FfiSyncEvent {
     data class RemoteControlSessionStarted(
         val `peerId`: kotlin.String, 
         val `peerName`: kotlin.String, 
+        val `sessionId`: kotlin.String, 
         val `role`: FfiRemoteControlRole, 
         val `screen`: kotlin.Boolean) : FfiSyncEvent() {
         companion object
@@ -3659,6 +4508,7 @@ sealed class FfiSyncEvent {
     data class RemoteControlSessionEnded(
         val `peerId`: kotlin.String, 
         val `peerName`: kotlin.String, 
+        val `sessionId`: kotlin.String, 
         val `reason`: kotlin.String?) : FfiSyncEvent() {
         companion object
     }
@@ -3689,6 +4539,68 @@ sealed class FfiSyncEvent {
         val `peerId`: kotlin.String, 
         val `peerName`: kotlin.String, 
         val `allowed`: kotlin.Boolean) : FfiSyncEvent() {
+        companion object
+    }
+    
+    /**
+     * A notification from a peer whose notifications are shown here — not
+     * on a phone, which never turns that on.
+     */
+    data class NotificationReceived(
+        val `peerId`: kotlin.String, 
+        val `peerName`: kotlin.String, 
+        val `notification`: FfiNotificationInfo) : FfiSyncEvent() {
+        companion object
+    }
+    
+    data class NotificationRemoved(
+        val `peerId`: kotlin.String, 
+        val `key`: kotlin.String) : FfiSyncEvent() {
+        companion object
+    }
+    
+    /**
+     * A peer's user dismissed one of this device's notifications there:
+     * dismiss it here as well.
+     */
+    data class NotificationDismissed(
+        val `peerId`: kotlin.String, 
+        val `key`: kotlin.String) : FfiSyncEvent() {
+        companion object
+    }
+    
+    /**
+     * Notification sharing with one paired peer — for every one of them at
+     * startup, connected or not, and on every change. `send`: this
+     * device's go to it. `peer_shows`: whether it shows them, null until
+     * it has said.
+     */
+    data class NotificationSharingChanged(
+        val `peerId`: kotlin.String, 
+        val `peerName`: kotlin.String, 
+        val `send`: kotlin.Boolean, 
+        val `show`: kotlin.Boolean, 
+        val `peerShows`: kotlin.Boolean?) : FfiSyncEvent() {
+        companion object
+    }
+    
+    /**
+     * Whether a paired computer may use this phone with its keyboard and
+     * mouse without asking. For every paired device at startup, on every
+     * `Connected`, and whenever it changes.
+     */
+    data class RemoteControlAllowedChanged(
+        val `peerId`: kotlin.String, 
+        val `peerName`: kotlin.String, 
+        val `allowed`: kotlin.Boolean) : FfiSyncEvent() {
+        companion object
+    }
+    
+    /**
+     * Only for a device that shares its keyboard and mouse: ignore it.
+     */
+    data class InputSharingReady(
+        val `peerId`: kotlin.String) : FfiSyncEvent() {
         companion object
     }
     
@@ -3806,6 +4718,7 @@ public object FfiConverterTypeFfiSyncEvent : FfiConverterRustBuffer<FfiSyncEvent
             27 -> FfiSyncEvent.RemoteControlSessionStarted(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
                 FfiConverterTypeFfiRemoteControlRole.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
@@ -3815,6 +4728,7 @@ public object FfiConverterTypeFfiSyncEvent : FfiConverterRustBuffer<FfiSyncEvent
                 FfiConverterDouble.read(buf),
                 )
             29 -> FfiSyncEvent.RemoteControlSessionEnded(
+                FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
@@ -3839,6 +4753,34 @@ public object FfiConverterTypeFfiSyncEvent : FfiConverterRustBuffer<FfiSyncEvent
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterBoolean.read(buf),
+                )
+            34 -> FfiSyncEvent.NotificationReceived(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterTypeFfiNotificationInfo.read(buf),
+                )
+            35 -> FfiSyncEvent.NotificationRemoved(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            36 -> FfiSyncEvent.NotificationDismissed(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            37 -> FfiSyncEvent.NotificationSharingChanged(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterOptionalBoolean.read(buf),
+                )
+            38 -> FfiSyncEvent.RemoteControlAllowedChanged(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            39 -> FfiSyncEvent.InputSharingReady(
+                FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -4056,6 +4998,7 @@ public object FfiConverterTypeFfiSyncEvent : FfiConverterRustBuffer<FfiSyncEvent
                 4UL
                 + FfiConverterString.allocationSize(value.`peerId`)
                 + FfiConverterString.allocationSize(value.`peerName`)
+                + FfiConverterString.allocationSize(value.`sessionId`)
                 + FfiConverterTypeFfiRemoteControlRole.allocationSize(value.`role`)
                 + FfiConverterBoolean.allocationSize(value.`screen`)
             )
@@ -4075,6 +5018,7 @@ public object FfiConverterTypeFfiSyncEvent : FfiConverterRustBuffer<FfiSyncEvent
                 4UL
                 + FfiConverterString.allocationSize(value.`peerId`)
                 + FfiConverterString.allocationSize(value.`peerName`)
+                + FfiConverterString.allocationSize(value.`sessionId`)
                 + FfiConverterOptionalString.allocationSize(value.`reason`)
             )
         }
@@ -4113,6 +5057,58 @@ public object FfiConverterTypeFfiSyncEvent : FfiConverterRustBuffer<FfiSyncEvent
                 + FfiConverterString.allocationSize(value.`peerId`)
                 + FfiConverterString.allocationSize(value.`peerName`)
                 + FfiConverterBoolean.allocationSize(value.`allowed`)
+            )
+        }
+        is FfiSyncEvent.NotificationReceived -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`peerId`)
+                + FfiConverterString.allocationSize(value.`peerName`)
+                + FfiConverterTypeFfiNotificationInfo.allocationSize(value.`notification`)
+            )
+        }
+        is FfiSyncEvent.NotificationRemoved -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`peerId`)
+                + FfiConverterString.allocationSize(value.`key`)
+            )
+        }
+        is FfiSyncEvent.NotificationDismissed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`peerId`)
+                + FfiConverterString.allocationSize(value.`key`)
+            )
+        }
+        is FfiSyncEvent.NotificationSharingChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`peerId`)
+                + FfiConverterString.allocationSize(value.`peerName`)
+                + FfiConverterBoolean.allocationSize(value.`send`)
+                + FfiConverterBoolean.allocationSize(value.`show`)
+                + FfiConverterOptionalBoolean.allocationSize(value.`peerShows`)
+            )
+        }
+        is FfiSyncEvent.RemoteControlAllowedChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`peerId`)
+                + FfiConverterString.allocationSize(value.`peerName`)
+                + FfiConverterBoolean.allocationSize(value.`allowed`)
+            )
+        }
+        is FfiSyncEvent.InputSharingReady -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`peerId`)
             )
         }
     }
@@ -4276,6 +5272,7 @@ public object FfiConverterTypeFfiSyncEvent : FfiConverterRustBuffer<FfiSyncEvent
                 buf.putInt(27)
                 FfiConverterString.write(value.`peerId`, buf)
                 FfiConverterString.write(value.`peerName`, buf)
+                FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterTypeFfiRemoteControlRole.write(value.`role`, buf)
                 FfiConverterBoolean.write(value.`screen`, buf)
                 Unit
@@ -4291,6 +5288,7 @@ public object FfiConverterTypeFfiSyncEvent : FfiConverterRustBuffer<FfiSyncEvent
                 buf.putInt(29)
                 FfiConverterString.write(value.`peerId`, buf)
                 FfiConverterString.write(value.`peerName`, buf)
+                FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterOptionalString.write(value.`reason`, buf)
                 Unit
             }
@@ -4321,6 +5319,46 @@ public object FfiConverterTypeFfiSyncEvent : FfiConverterRustBuffer<FfiSyncEvent
                 FfiConverterString.write(value.`peerId`, buf)
                 FfiConverterString.write(value.`peerName`, buf)
                 FfiConverterBoolean.write(value.`allowed`, buf)
+                Unit
+            }
+            is FfiSyncEvent.NotificationReceived -> {
+                buf.putInt(34)
+                FfiConverterString.write(value.`peerId`, buf)
+                FfiConverterString.write(value.`peerName`, buf)
+                FfiConverterTypeFfiNotificationInfo.write(value.`notification`, buf)
+                Unit
+            }
+            is FfiSyncEvent.NotificationRemoved -> {
+                buf.putInt(35)
+                FfiConverterString.write(value.`peerId`, buf)
+                FfiConverterString.write(value.`key`, buf)
+                Unit
+            }
+            is FfiSyncEvent.NotificationDismissed -> {
+                buf.putInt(36)
+                FfiConverterString.write(value.`peerId`, buf)
+                FfiConverterString.write(value.`key`, buf)
+                Unit
+            }
+            is FfiSyncEvent.NotificationSharingChanged -> {
+                buf.putInt(37)
+                FfiConverterString.write(value.`peerId`, buf)
+                FfiConverterString.write(value.`peerName`, buf)
+                FfiConverterBoolean.write(value.`send`, buf)
+                FfiConverterBoolean.write(value.`show`, buf)
+                FfiConverterOptionalBoolean.write(value.`peerShows`, buf)
+                Unit
+            }
+            is FfiSyncEvent.RemoteControlAllowedChanged -> {
+                buf.putInt(38)
+                FfiConverterString.write(value.`peerId`, buf)
+                FfiConverterString.write(value.`peerName`, buf)
+                FfiConverterBoolean.write(value.`allowed`, buf)
+                Unit
+            }
+            is FfiSyncEvent.InputSharingReady -> {
+                buf.putInt(39)
+                FfiConverterString.write(value.`peerId`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -4367,6 +5405,38 @@ public object FfiConverterOptionalFloat: FfiConverterRustBuffer<kotlin.Float?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalBoolean: FfiConverterRustBuffer<kotlin.Boolean?> {
+    override fun read(buf: ByteBuffer): kotlin.Boolean? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterBoolean.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Boolean?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterBoolean.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Boolean?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterBoolean.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
@@ -4389,6 +5459,70 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
         } else {
             buf.put(1)
             FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeInputReceiver: FfiConverterRustBuffer<InputReceiver?> {
+    override fun read(buf: ByteBuffer): InputReceiver? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeInputReceiver.read(buf)
+    }
+
+    override fun allocationSize(value: InputReceiver?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeInputReceiver.allocationSize(value)
+        }
+    }
+
+    override fun write(value: InputReceiver?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeInputReceiver.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiScreenSize: FfiConverterRustBuffer<FfiScreenSize?> {
+    override fun read(buf: ByteBuffer): FfiScreenSize? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiScreenSize.read(buf)
+    }
+
+    override fun allocationSize(value: FfiScreenSize?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiScreenSize.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiScreenSize?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiScreenSize.write(value, buf)
         }
     }
 }

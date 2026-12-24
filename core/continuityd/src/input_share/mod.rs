@@ -364,6 +364,13 @@ impl InputShare {
                     Some(reason) => tracing::info!("keyboard-and-mouse sharing with '{peer_name}' ended: {reason}"),
                 }
             }
+            // Turned on over there just now: no waiting for a reconnect.
+            SyncEvent::InputSharingReady { peer_id } => {
+                let wanted = state.placements.contains_key(peer_id) && !state.sessions.contains_key(peer_id) && !state.screen_sessions.contains_key(peer_id);
+                if wanted {
+                    let _ = shared.commands.send(EngineCommand::RequestRemoteControl { peer_crypto_id: peer_id.clone(), screen: false });
+                }
+            }
             SyncEvent::RemoteControlDeclined { peer_id, peer_name } => {
                 if state.placements.contains_key(peer_id) {
                     tracing::info!("'{peer_name}' declined to share its keyboard and mouse; placed at an edge, it will be asked again when it reconnects");

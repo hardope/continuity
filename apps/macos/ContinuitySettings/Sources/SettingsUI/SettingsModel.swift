@@ -80,6 +80,19 @@ public final class SettingsModel: ObservableObject {
         perform(["op": "set_unlock_allowed", "device": device.id, "allowed": allowed])
     }
 
+    public func setShowNotifications(_ device: PairedDevice, _ show: Bool) {
+        update(device.id) { $0.showNotifications = show }
+        perform(["op": "set_show_notifications", "device": device.id, "show": show])
+    }
+
+    public func setNotificationApp(_ device: PairedDevice, _ app: NotificationApp, muted: Bool) {
+        update(device.id) { device in
+            guard let index = device.notificationApps?.firstIndex(where: { $0.id == app.id }) else { return }
+            device.notificationApps?[index].muted = muted
+        }
+        perform(["op": "set_notification_app_muted", "device": device.id, "app": app.id, "muted": muted])
+    }
+
     /// Places a computer at an edge of this screen for keyboard-and-mouse
     /// sharing, or takes it away (`nil`). One computer per edge: continuityd
     /// moves any other off it, and the next status shows that.

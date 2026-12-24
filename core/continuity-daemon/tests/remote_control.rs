@@ -828,3 +828,74 @@ async fn a_host_that_stops_injecting_ends_its_sharing_sessions_with_why() {
     a.shutdown();
     b.shutdown();
 }
+
+/// A phone: takes a keyboard and mouse once its user has turned that on,
+/// and never shows its screen.
+#[derive(Clone, Default)]
+struct PhoneHost {
+    on: Arc<AtomicBool>,
+}
+
+impl RemoteControlHost for PhoneHost {
+    fn can_show_screen(&self) -> bool {
+        false
+    }
+    fn input_only_blocked(&self) -> Option<String> {
+        (!self.on.load(Ordering::Relaxed)).then(|| "turn it on there".to_string())
+    }
+    fn inject(&self, _event: InputEventKind) {}
+    fn start_capture(&self) -> Option<mpsc::Receiver<Vec<u8>>> {
+        None
+    }
+    fn stop_capture(&self) {}
+}
+
+/// The next event of A's that `wanted` picks out, while B's must never be a
+/// question for its user unless `b_may_be_asked`.
+async fn next_of_a(a: &mut EngineHandle, b: &mut EngineHandle, what: &str, b_may_be_asked: bool, wanted: impl Fn(&SyncEvent) -> bool) -> SyncEvent {
+    let deadline = tokio::time::sleep(Duration::from_secs(10));
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            _ = &mut deadline => panic!("A never saw {what}"),
+            Some(ev) = a.events.recv() => if wanted(&ev) { return ev },
+            Some(ev) = b.events.recv() => if let SyncEvent::RemoteControlRequested { peer_id, .. } = ev {
+                assert!(b_may_be_asked, "the phone's user was asked about something it can't do");
+                b.send_command(EngineCommand::RespondToRemoteControlRequest { peer_crypto_id: peer_id, accept: true });
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_phone_takes_input_once_turned_on_but_never_shows_its_screen() {
+    let (a_identity, b_identity) = (Identity::generate(), Identity::generate());
+    let (a_id, b_id) = (a_identity.device_id(), b_identity.device_id());
+    let phone = PhoneHost::default();
+    let mut a = make_engine("PhoneTestPc", a_identity, &b_id, "Phone", Arc::new(FakeRemoteControlHost::default())).await.expect("start engine A");
+    let mut b = make_engine("Phone", b_identity, &a_id, "PhoneTestPc", Arc::new(phone.clone())).await.expect("start engine B");
+    connect_both(&mut a, &mut b).await;
+    let request = |screen| EngineCommand::RequestRemoteControl { peer_crypto_id: b_id.clone(), screen };
+    let declined = |ev: &SyncEvent| matches!(ev, SyncEvent::RemoteControlDeclined { .. });
+
+    // Turned off there: A hears why, and nobody is asked.
+    a.send_command(request(false));
+    let ended = next_of_a(&mut a, &mut b, "why the phone won't", false, |ev| matches!(ev, SyncEvent::RemoteControlSessionEnded { .. })).await;
+    let SyncEvent::RemoteControlSessionEnded { reason, .. } = ended else { unreachable!() };
+    assert_eq!(reason.as_deref(), Some("Phone can't take a keyboard and mouse: turn it on there"));
+
+    // Turned on: A is told, and asks again.
+    phone.on.store(true, Ordering::Relaxed);
+    b.send_command(EngineCommand::AnnounceInputSharingReady { peer_crypto_id: None });
+    next_of_a(&mut a, &mut b, "that the phone is ready", false, |ev| matches!(ev, SyncEvent::InputSharingReady { peer_id } if *peer_id == b_id)).await;
+
+    // Its screen is still not on offer, whatever its user would say.
+    a.send_command(request(true));
+    next_of_a(&mut a, &mut b, "the screen declined", false, declined).await;
+
+    a.send_command(request(false));
+    next_of_a(&mut a, &mut b, "the session", true, |ev| matches!(ev, SyncEvent::RemoteControlSessionStarted { screen: false, .. })).await;
+
+    a.shutdown();
+    b.shutdown();
+}

@@ -34,6 +34,12 @@ struct TrustFile {
     /// reason as `remote_control_allowed`.
     #[serde(default)]
     unlock_allowed: std::collections::HashSet<String>,
+    /// Peers this device's own notifications are sent to.
+    #[serde(default)]
+    notifications_to: std::collections::HashSet<String>,
+    /// Peers whose notifications are shown here.
+    #[serde(default)]
+    notifications_from: std::collections::HashSet<String>,
 }
 
 /// The set of paired devices this one accepts connections from — the whole
@@ -92,6 +98,8 @@ impl TrustStore {
         self.file.devices.remove(device_id);
         self.file.remote_control_allowed.remove(device_id);
         self.file.unlock_allowed.remove(device_id);
+        self.file.notifications_to.remove(device_id);
+        self.file.notifications_from.remove(device_id);
         self.save()
     }
 
@@ -101,6 +109,8 @@ impl TrustStore {
         self.file.devices.clear();
         self.file.remote_control_allowed.clear();
         self.file.unlock_allowed.clear();
+        self.file.notifications_to.clear();
+        self.file.notifications_from.clear();
         self.save()
     }
 
@@ -178,6 +188,44 @@ impl TrustStore {
         self.save()
     }
 
+    /// Whether this device's notifications are sent to this peer. Off until
+    /// the local user turns it on for this exact peer.
+    pub fn sends_notifications_to(&self, device_id: &str) -> bool {
+        self.file.notifications_to.contains(device_id)
+    }
+
+    /// Every peer this device's notifications are sent to.
+    pub fn notification_recipients(&self) -> Vec<String> {
+        self.file.notifications_to.iter().cloned().collect()
+    }
+
+    /// Like `set_unlock_allowed`: turning it on for a peer that isn't paired
+    /// is refused, and `revoke`/`clear` drop it.
+    pub fn set_sends_notifications_to(&mut self, device_id: &str, send: bool) -> Result<(), TrustError> {
+        if !send {
+            self.file.notifications_to.remove(device_id);
+        } else if self.is_trusted(device_id) {
+            self.file.notifications_to.insert(device_id.to_string());
+        }
+        self.save()
+    }
+
+    /// Whether this peer's notifications are shown on this device. Off until
+    /// the local user turns it on for this exact peer.
+    pub fn shows_notifications_from(&self, device_id: &str) -> bool {
+        self.file.notifications_from.contains(device_id)
+    }
+
+    /// See `set_sends_notifications_to`.
+    pub fn set_shows_notifications_from(&mut self, device_id: &str, show: bool) -> Result<(), TrustError> {
+        if !show {
+            self.file.notifications_from.remove(device_id);
+        } else if self.is_trusted(device_id) {
+            self.file.notifications_from.insert(device_id.to_string());
+        }
+        self.save()
+    }
+
     /// Writes a sibling temp file and renames it into place, so anything
     /// reading the trust file at the same time (a desktop settings window
     /// does) sees either the old contents or the new, never half of one.
@@ -207,6 +255,22 @@ impl TrustStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notification_settings_are_per_direction_and_forgotten_with_the_device() {
+        let (mut store, _dir) = temp_store();
+        store.set_sends_notifications_to("abc", true).unwrap();
+        assert!(!store.sends_notifications_to("abc"), "not paired");
+        store.trust(TrustedDevice { id: "abc".into(), name: "PC".into(), paired_at_unix: 0 }).unwrap();
+        assert!(!store.sends_notifications_to("abc") && !store.shows_notifications_from("abc"), "off by default");
+        store.set_sends_notifications_to("abc", true).unwrap();
+        assert!(!store.shows_notifications_from("abc"), "sending doesn't imply showing");
+        store.set_shows_notifications_from("abc", true).unwrap();
+        let mut store = TrustStore::load(store.path.clone()).unwrap();
+        assert!(store.sends_notifications_to("abc") && store.shows_notifications_from("abc"), "both saved");
+        store.revoke("abc").unwrap();
+        assert!(!store.sends_notifications_to("abc") && !store.shows_notifications_from("abc"));
+    }
 
     fn temp_store() -> (TrustStore, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();

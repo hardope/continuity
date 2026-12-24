@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No event types: it isn't told what happens in other apps. Reading the
+     window under the pointer is for scrolling and, before Android 13, for
+     typing into the focused field. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagInputMethodEditor"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/input_control_description"
+    android:settingsActivity="app.continuity.android.MainActivity"
+    android:summary="@string/input_control_summary" />

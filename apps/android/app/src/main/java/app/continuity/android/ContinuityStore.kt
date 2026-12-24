@@ -88,10 +88,22 @@ enum class Tone { NEUTRAL, SUCCESS, WARNING }
 
 data class ActivityEntry(val kind: ActivityKind, val text: String, val tone: Tone)
 
+/** A paired device, connected or not, on the Notifications screen.
+ * [peerShows] is whether it shows this phone's notifications — null until
+ * it has said so since this process started. */
+data class NotificationPeer(val id: String, val name: String, val send: Boolean, val peerShows: Boolean?)
+
 data class PendingPairing(val peer: FfiDeviceInfo, val code: String)
 
-/** Only ever the *controlling* side — Android never itself gets controlled
- * (see `NoopRemoteControlHost` in continuity-ffi). */
+/** A computer that may, or may not, use this phone with its keyboard and
+ * mouse without asking. */
+data class InputPeer(val id: String, val name: String, val allowed: Boolean)
+
+/** A computer asking to, and waiting for an answer. */
+data class InputRequest(val peerId: String, val peerName: String)
+
+/** This phone controlling a computer: the *controlling* side only. The other
+ * way around is [ContinuityStore.controlledBy]. */
 data class RemoteSession(val peerId: String, val peerName: String)
 
 /**
@@ -131,6 +143,20 @@ object ContinuityStore {
     private val _activity = MutableStateFlow<List<ActivityEntry>>(emptyList())
     val activity: StateFlow<List<ActivityEntry>> = _activity.asStateFlow()
 
+    private val _notificationPeers = MutableStateFlow<Map<String, NotificationPeer>>(emptyMap())
+    val notificationPeers: StateFlow<Map<String, NotificationPeer>> = _notificationPeers.asStateFlow()
+
+    private val _inputPeers = MutableStateFlow<Map<String, InputPeer>>(emptyMap())
+    val inputPeers: StateFlow<Map<String, InputPeer>> = _inputPeers.asStateFlow()
+
+    private val _inputRequest = MutableStateFlow<InputRequest?>(null)
+    val inputRequest: StateFlow<InputRequest?> = _inputRequest.asStateFlow()
+
+    /** The computers that can use this phone right now, session id -> name:
+     * the ones that have it placed, whether or not the mouse is over here. */
+    private val _controlledBy = MutableStateFlow<Map<String, String>>(emptyMap())
+    val controlledBy: StateFlow<Map<String, String>> = _controlledBy.asStateFlow()
+
     private val _paused = MutableStateFlow(false)
     val paused: StateFlow<Boolean> = _paused.asStateFlow()
 
@@ -162,6 +188,10 @@ object ContinuityStore {
 
     fun clearPendingPairing() {
         _pendingPairing.value = null
+    }
+
+    fun clearInputRequest(peerId: String) {
+        _inputRequest.update { it?.takeIf { request -> request.peerId != peerId } }
     }
 
     private fun log(kind: ActivityKind, text: String, tone: Tone = Tone.NEUTRAL) {
@@ -204,6 +234,7 @@ object ContinuityStore {
                 // Nothing to control on a disconnected device, and the last
                 // snapshot would otherwise sit there looking live.
                 _nowPlaying.update { it - event.peerId }
+                clearInputRequest(event.peerId)
                 log(ActivityKind.DISCONNECTED, "'${event.peerName}' disconnected")
             }
             is FfiSyncEvent.ClipboardReceived -> log(ActivityKind.CLIPBOARD, "Clipboard synced from '${event.fromName}'")
@@ -253,6 +284,9 @@ object ContinuityStore {
             is FfiSyncEvent.Error -> log(ActivityKind.ERROR, event.message, Tone.WARNING)
             is FfiSyncEvent.WasReset -> {
                 _devices.value = emptyMap()
+                _notificationPeers.value = emptyMap()
+                _inputPeers.value = emptyMap()
+                _inputRequest.value = null
                 _nowPlaying.value = emptyMap()
                 _pendingPairing.value = null
                 log(ActivityKind.RESET, "All paired devices have been forgotten", Tone.WARNING)
@@ -275,6 +309,9 @@ object ContinuityStore {
                 // Removed outright rather than marked offline — the device
                 // is forgotten, reconnecting now means pairing again from
                 // scratch, so a "Reconnect" button for it would be a lie.
+                _notificationPeers.update { it - event.peerId }
+                _inputPeers.update { it - event.peerId }
+                clearInputRequest(event.peerId)
                 _devices.update { it - event.peerId }
                 _nowPlaying.update { it - event.peerId }
                 log(ActivityKind.FORGOTTEN, "Forgot '${event.peerName}'", Tone.WARNING)
@@ -289,10 +326,11 @@ object ContinuityStore {
                 notice("'${event.peerName}' declined remote control")
             }
             is FfiSyncEvent.RemoteControlSessionStarted -> {
-                // A `Controlled`-role start would mean this phone itself was
-                // accepted as a target, which can't happen (see
-                // RemoteSession) — ignored rather than opening a
-                // nonsensical "you're controlling yourself" view.
+                if (event.role == FfiRemoteControlRole.CONTROLLED) {
+                    // Open whenever that computer is connected and has this
+                    // phone placed, so not worth a line in the feed.
+                    _controlledBy.update { it + (event.sessionId to event.peerName) }
+                }
                 if (event.role == FfiRemoteControlRole.CONTROLLING) {
                     _remoteFrame.value = null
                     _remoteSession.value = RemoteSession(event.peerId, event.peerName)
@@ -300,6 +338,10 @@ object ContinuityStore {
                 }
             }
             is FfiSyncEvent.RemoteControlSessionEnded -> {
+                if (_controlledBy.value.containsKey(event.sessionId)) {
+                    _controlledBy.update { it - event.sessionId }
+                    return
+                }
                 if (_remoteSession.value?.peerId == event.peerId) {
                     _remoteSession.value = null
                     _remoteFrame.value = null
@@ -325,9 +367,16 @@ object ContinuityStore {
                 log(ActivityKind.SCREEN_LOCK, text, if (event.outcome is FfiScreenLockOutcome.Done) Tone.SUCCESS else Tone.WARNING)
                 notice(text)
             }
-            // Listening needs no UI; RemoteControlRequested, ScreenLockRequested
-            // and UnlockPermissionChanged are only ever about *this* device
-            // being controlled/unlocked, which a phone never is.
+            is FfiSyncEvent.NotificationSharingChanged -> _notificationPeers.update {
+                it + (event.peerId to NotificationPeer(event.peerId, event.peerName, event.send, event.peerShows))
+            }
+            is FfiSyncEvent.RemoteControlAllowedChanged -> _inputPeers.update {
+                it + (event.peerId to InputPeer(event.peerId, event.peerName, event.allowed))
+            }
+            is FfiSyncEvent.RemoteControlRequested -> _inputRequest.value = InputRequest(event.peerId, event.peerName)
+            // Listening needs no UI; ScreenLockRequested and
+            // UnlockPermissionChanged are only ever about *this* device
+            // being unlocked, which a phone never is.
             else -> {}
         }
     }

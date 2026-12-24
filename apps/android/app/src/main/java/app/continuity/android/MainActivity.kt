@@ -73,6 +73,7 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -149,6 +150,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.continuity.android.ui.DeviceDetailScreen
 import app.continuity.android.ui.HomeScreen
+import app.continuity.android.ui.InputSharingScreen
+import app.continuity.android.ui.NotificationsScreen
 import app.continuity.android.ui.PlatformIcon
 
 class MainActivity : ComponentActivity() {
@@ -270,11 +273,14 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
     val isPaused by ContinuityStore.paused.collectAsStateWithLifecycle()
     val deviceId by ContinuityStore.deviceId.collectAsStateWithLifecycle()
     val pendingPairing by ContinuityStore.pendingPairing.collectAsStateWithLifecycle()
+    val inputRequest by ContinuityStore.inputRequest.collectAsStateWithLifecycle()
     val remoteSession by ContinuityStore.remoteSession.collectAsStateWithLifecycle()
     val remoteFrame by ContinuityStore.remoteFrame.collectAsStateWithLifecycle()
     val receivedFolder by ReceivedFiles.folder.collectAsStateWithLifecycle()
 
     var selectedPeerId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showInputSharing by rememberSaveable { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showSendPicker by remember { mutableStateOf(false) }
     // The device a "Forget" tap is asking to confirm — null when none is.
@@ -307,6 +313,12 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
             onSendFiles = { sendFiles(listOf(selected.id)) },
             onForget = { pendingForget = selected },
         )
+    } else if (showNotifications) {
+        BackHandler { showNotifications = false }
+        NotificationsScreen(snackbarHostState = snackbarHostState, onBack = { showNotifications = false })
+    } else if (showInputSharing) {
+        BackHandler { showInputSharing = false }
+        InputSharingScreen(snackbarHostState = snackbarHostState, onBack = { showInputSharing = false })
     } else {
         HomeScreen(
             devices = devices,
@@ -319,6 +331,8 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
             receivedFolder = receivedFolder,
             snackbarHostState = snackbarHostState,
             onOpenDevice = { selectedPeerId = it },
+            onOpenNotifications = { showNotifications = true },
+            onOpenInputSharing = { showInputSharing = true },
             onSendFiles = {
                 // Nothing to choose between with only one device connected.
                 val only = connected.singleOrNull()
@@ -401,6 +415,26 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
                     EngineHolder.engine?.confirmPairing(peer.id, false)
                     ContinuityStore.clearPendingPairing()
                 }) { Text("No") }
+            },
+        )
+    }
+
+    inputRequest?.let { request ->
+        AlertDialog(
+            onDismissRequest = {},
+            icon = { Icon(Icons.Default.Mouse, contentDescription = null) },
+            title = { Text("Allow '${request.peerName}'?") },
+            text = {
+                Text(
+                    "'${request.peerName}' wants to use this phone with its keyboard and mouse. It could do anything here " +
+                        "that you can, from now on without asking. You can turn it off under Keyboard and mouse in the menu.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { InputSharing.answer(context, request.peerId, true) }) { Text("Allow") }
+            },
+            dismissButton = {
+                TextButton(onClick = { InputSharing.answer(context, request.peerId, false) }) { Text("Don't allow") }
             },
         )
     }

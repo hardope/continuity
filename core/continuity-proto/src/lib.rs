@@ -64,7 +64,12 @@ mod b64 {
 /// `artwork_omitted`, so unchanged artwork isn't resent on every update.
 /// Every new field is optional on the wire and the two new messages only
 /// go to a peer that announced v4, so v3 peers are unaffected.
-pub const PROTOCOL_VERSION: u32 = 4;
+///
+/// **v5** adds notification sharing: `NotificationPreference`,
+/// `NotificationPosted`, `NotificationRemoved` and `NotificationDismiss`;
+/// and `InputSharingReady`, for a phone that can take a computer's keyboard
+/// and mouse. All only sent to a peer that announced v5.
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// Hex-encoded Ed25519 public key. This is the device's permanent identity.
 pub type DeviceId = String;
@@ -367,6 +372,47 @@ pub enum Message {
     /// The receiving device's answer to a `ScreenLockRequest`, sent once
     /// the action has actually been attempted (or refused).
     ScreenLockResult { action: ScreenLockAction, outcome: ScreenLockOutcome },
+
+    /// v5: whether the sender shows the receiver's notifications — said on
+    /// every connection and whenever it changes. Until a device has heard
+    /// `true`, it sends none (see `NotificationPosted`).
+    NotificationPreference { show: bool },
+    /// v5: a notification appeared on the sender, or changed (same `key`).
+    /// Only sent when the sender's user shares notifications with this
+    /// device *and* it said it shows them; the receiver checks its own
+    /// setting again.
+    NotificationPosted { notification: NotificationInfo },
+    /// v5: a notification the receiver was sent is gone from the sender.
+    NotificationRemoved { key: String },
+    /// v5: the user dismissed the receiver's notification `key` on the
+    /// sender, so it can go on the device it came from as well. Ignored for
+    /// one the sender of this was never sent.
+    NotificationDismiss { key: String },
+
+    /// v5: the sender would now take the receiver's keyboard and mouse when
+    /// it wouldn't before (its user turned that on, or allowed this very
+    /// device). A receiver that has the sender placed at an edge of its
+    /// screen and no session asks for one again, instead of waiting for the
+    /// next reconnect. Grants nothing: the request is answered as always.
+    InputSharingReady,
+}
+
+/// One notification shared with another device (`Message::NotificationPosted`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotificationInfo {
+    /// Identifies it on the device it's from; opaque to everyone else.
+    pub key: String,
+    /// The app it's from, for a receiver to mute by (`com.whatsapp`).
+    pub app_id: String,
+    pub app_name: String,
+    /// Both absent when the sender's user shares only which app it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// It made no sound where it's from, so it shouldn't here.
+    #[serde(default)]
+    pub silent: bool,
 }
 
 fn default_true() -> bool {

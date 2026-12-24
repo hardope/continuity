@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Continuity are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **Your Android phone's notifications on your computers.** Choose which computers get them and which apps they come from, in the Android app's new Notifications screen, then turn them on for that phone in the Continuity window on each computer. Dismissing one in either place dismisses it in both, "Hide content" sends only the app's name, and each computer can mute single apps. Everything is off until you turn it on.
+- **Your computer's keyboard and mouse on your Android phone.** Place the phone at an edge of your screen in the Continuity window, move the cursor off that edge, and a pointer appears on the phone: click to tap, drag, scroll, and type. The right button is Back and the middle one Home. Turn it on first under Keyboard and mouse in the Android app's menu, where you also choose which computers may. Nothing works while the phone is locked, and its screen is never sent to the computer.
+
 ## [0.1.10] - 2026-11-20
 
 ### Fixed

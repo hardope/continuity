@@ -25,6 +25,7 @@ mod media_windows;
 mod media_linux;
 #[cfg(target_os = "linux")]
 mod file_chooser_linux;
+mod phone_notifications;
 #[cfg(target_os = "macos")]
 mod alert_mac;
 #[cfg(target_os = "macos")]
@@ -335,7 +336,11 @@ fn main() -> anyhow::Result<()> {
     let mut remote_sessions: Vec<(String, String)> = Vec::new();
     // Keyboard-and-mouse sharing's sessions, by id: open whenever a placed
     // computer is connected, so neither announced nor dotted.
+    let phone_notifications = phone_notifications::PhoneNotifications::default();
     let mut sharing_sessions: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // Why a phone placed at an edge last didn't take the keyboard and
+    // mouse, by its id: said once, not at every connection.
+    let mut phones_told_about: HashMap<String, String> = HashMap::new();
     // The open remote-control viewer window, if any — at most one at a
     // time (mirrors the engine's own one-Controlled-session-device-wide
     // rule; nothing stops *this* device from controlling several peers
@@ -454,8 +459,10 @@ fn main() -> anyhow::Result<()> {
                     &commands,
                     &tray_icon,
                     &control,
+                    &phone_notifications,
                     &mut remote_sessions,
                     &mut sharing_sessions,
+                    &mut phones_told_about,
                 );
                 if let Some(changed) = tray_line {
                     refresh_tray_transfers(&control, &menu, &transfer_item, &tray_icon, &remote_sessions, &mut tray_transfers, changed);
@@ -596,8 +603,10 @@ fn handle_sync_event(
     commands: &tokio::sync::mpsc::UnboundedSender<EngineCommand>,
     tray_icon: &tray_icon::TrayIcon,
     control: &control::ControlState,
+    phone_notifications: &phone_notifications::PhoneNotifications,
     remote_sessions: &mut Vec<(String, String)>,
     sharing_sessions: &mut std::collections::HashSet<String>,
+    phones_told_about: &mut HashMap<String, String>,
 ) {
     match event {
         SyncEvent::Listening { port } => tracing::info!("listening on port {port}"),
@@ -662,12 +671,16 @@ fn handle_sync_event(
         }
         SyncEvent::Error(e) => tracing::warn!("{e}"),
         SyncEvent::WasReset => {
+            phone_notifications.remove_all();
+            control.forget_notification_apps(None);
             connected_peers.lock().unwrap().clear();
             rebuild_send_menu(send_submenu, &connected_peers.lock().unwrap(), send_target_map);
             share::sync_menu_entries(&connected_peers.lock().unwrap());
             notify("All paired devices have been forgotten");
         }
         SyncEvent::WasRevoked { peer_id, peer_name } => {
+            phone_notifications.remove_all_from(&peer_id);
+            control.forget_notification_apps(Some(&peer_id));
             // Unlike `Disconnected` (which keeps the entry, just marked
             // offline, so it can be reconnected with one click) this
             // removes it outright — the device is forgotten, not just
@@ -711,6 +724,12 @@ fn handle_sync_event(
         // frequent to be worth a debug log line on its own.
         SyncEvent::PeerActivity { .. } => {}
         SyncEvent::RemoteControlRequested { peer_id, peer_name, .. } => prompt_remote_control(peer_id, peer_name, commands.clone()),
+        SyncEvent::RemoteControlDeclined { peer_id, peer_name } if control.is_placed_phone(&peer_id) => {
+            let text = format!("'{peer_name}' doesn't allow this computer to use it. Turn this computer on under Keyboard and mouse in Continuity's menu there.");
+            if phones_told_about.insert(peer_id, text.clone()).as_ref() != Some(&text) {
+                notify(&text);
+            }
+        }
         SyncEvent::RemoteControlDeclined { peer_name, .. } => {
             notify(&format!("'{peer_name}' declined the remote control request"));
         }
@@ -719,7 +738,8 @@ fn handle_sync_event(
         // taking control, so it isn't announced as that. **Real complaint
         // fixed here**: every connection told this computer it was "now
         // being controlled", and kept the tray's red dot on for good.
-        SyncEvent::RemoteControlSessionStarted { peer_name, role, session_id, screen: false, .. } => {
+        SyncEvent::RemoteControlSessionStarted { peer_id, peer_name, role, session_id, screen: false, .. } => {
+            phones_told_about.remove(&peer_id);
             tracing::info!("keyboard-and-mouse sharing session with '{peer_name}' up ({role:?})");
             sharing_sessions.insert(session_id);
         }
@@ -756,6 +776,12 @@ fn handle_sync_event(
             match reason {
                 Some(reason) => notify(&format!("Keyboard and mouse sharing with '{peer_name}' stopped: {reason}")),
                 None => tracing::info!("keyboard-and-mouse sharing session with '{peer_name}' ended"),
+            }
+        }
+        // Turned away before it started: the phone has it turned off.
+        SyncEvent::RemoteControlSessionEnded { peer_id, reason: Some(reason), .. } if control.is_placed_phone(&peer_id) => {
+            if phones_told_about.insert(peer_id, reason.clone()).as_ref() != Some(&reason) {
+                notify(&reason);
             }
         }
         SyncEvent::RemoteControlSessionEnded { peer_name, reason, session_id, .. } => {
@@ -809,7 +835,23 @@ fn handle_sync_event(
         }
         // Shown by the Continuity window, which reads the permission from
         // the trust store (see control.rs).
-        SyncEvent::UnlockPermissionChanged { .. } => {}
+        SyncEvent::UnlockPermissionChanged { .. } | SyncEvent::RemoteControlAllowedChanged { .. } => {}
+        // Acted on by the input sharing (see input_share/).
+        SyncEvent::InputSharingReady { .. } => {}
+        SyncEvent::NotificationReceived { peer_id, peer_name, notification } => {
+            if control.admit_notification(&peer_id, &notification.app_id, &notification.app_name) {
+                phone_notifications.show(&peer_id, &peer_name, notification, commands.clone());
+            }
+        }
+        SyncEvent::NotificationRemoved { peer_id, key } => phone_notifications.remove(&peer_id, &key),
+        // Only ever about notifications this computer sent, and it sends none.
+        SyncEvent::NotificationDismissed { .. } => {}
+        // The Continuity window reads the setting from the trust store.
+        SyncEvent::NotificationSharingChanged { peer_id, show, .. } => {
+            if !show {
+                phone_notifications.remove_all_from(&peer_id);
+            }
+        }
     }
 }
 

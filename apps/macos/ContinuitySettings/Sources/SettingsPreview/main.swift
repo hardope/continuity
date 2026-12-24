@@ -24,7 +24,7 @@ let sample = Status(
     device: ThisDevice(name: "MacBook Air", id: "9f2c4e81b07a5d3361e8a0c2f4b9d7e1", platform: .macOS, version: "0.1.6-beta.9"),
     paused: false,
     devices: [
-        PairedDevice(id: "pixel", name: "Pixel 8", platform: .android, connected: true, pairedAtUnix: 1_756_000_000, remoteControlAllowed: true, unlockAllowed: false),
+        PairedDevice(id: "pixel", name: "Pixel 8", platform: .android, connected: true, pairedAtUnix: 1_756_000_000, remoteControlAllowed: true, unlockAllowed: false, showNotifications: true, notificationApps: [NotificationApp(id: "gm", name: "Gmail", muted: true), NotificationApp(id: "wa", name: "WhatsApp", muted: false)]),
         PairedDevice(id: "office", name: "Office PC", platform: .windows, connected: false, pairedAtUnix: 1_757_500_000, remoteControlAllowed: false, unlockAllowed: false),
         PairedDevice(id: "ubuntu", name: "ubuntu-desk", platform: .linux, connected: true, pairedAtUnix: 1_758_900_000, remoteControlAllowed: false, unlockAllowed: false),
     ],

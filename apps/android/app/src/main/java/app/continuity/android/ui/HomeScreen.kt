@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.PlayArrow
@@ -104,6 +106,8 @@ internal fun HomeScreen(
     receivedFolder: ReceivedFolder,
     snackbarHostState: SnackbarHostState,
     onOpenDevice: (String) -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenInputSharing: () -> Unit,
     onSendFiles: () -> Unit,
     onChangeReceivedFolder: () -> Unit,
     onUseDownloads: () -> Unit,
@@ -134,6 +138,22 @@ internal fun HomeScreen(
                             onClick = {
                                 menuExpanded = false
                                 EngineHolder.engine?.refreshDiscovery()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Notifications...") },
+                            leadingIcon = { Icon(Icons.Default.Notifications, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenNotifications()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Keyboard and mouse") },
+                            leadingIcon = { Icon(Icons.Default.Mouse, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenInputSharing()
                             },
                         )
                         DropdownMenuItem(

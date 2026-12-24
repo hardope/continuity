@@ -1096,9 +1096,9 @@ fn is_fullscreen_shortcut(key: KeyCode, modifiers: ModifiersState, mac: bool) ->
 /// A physical key's native code on `platform`: macOS `kVK_*` virtual key
 /// codes (Carbon's `Events.h`), Windows `VK_*` virtual-key codes
 /// (`WinUser.h`), Linux evdev `KEY_*` codes (`linux/input-event-codes.h` —
-/// what `remote_control_linux.rs`'s `NotifyKeyboardKeycode` expects).
-/// `None` for keys outside `KEY_CODES` and for Android/iOS, which can't be
-/// controlled.
+/// what `remote_control_linux.rs`'s `NotifyKeyboardKeycode` expects),
+/// Android `KeyEvent.KEYCODE_*`. `None` for keys outside `KEY_CODES` and for
+/// iOS, which can't be controlled.
 /// The physical key a native code of `platform` stands for — the reverse
 /// of `native_key_code`, for forwarding this computer's own keyboard
 /// (keyboard-and-mouse sharing): a macOS `kVK_*` code from an event tap, a
@@ -1107,11 +1107,12 @@ fn is_fullscreen_shortcut(key: KeyCode, modifiers: ModifiersState, mac: bool) ->
 /// libei. No code appears twice in a column but one: Windows' VK_RETURN is
 /// both Enter and Numpad Enter, answered here as Enter.
 pub(crate) fn key_from_native_code(code: u16, platform: Platform) -> Option<KeyCode> {
-    let column = |row: &(KeyCode, Option<u16>, Option<u16>, Option<u16>)| match platform {
+    let column = |row: &(KeyCode, Option<u16>, Option<u16>, Option<u16>, Option<u16>)| match platform {
         Platform::MacOs => row.1,
         Platform::Windows => row.2,
         Platform::Linux => row.3,
-        Platform::Android | Platform::Ios => None,
+        Platform::Android => row.4,
+        Platform::Ios => None,
     };
     KEY_CODES.iter().find(|row| column(row) == Some(code)).map(|row| row.0)
 }
@@ -1122,132 +1123,133 @@ fn native_key_code(key: KeyCode, platform: Platform) -> Option<u16> {
         Platform::MacOs => row.1,
         Platform::Windows => row.2,
         Platform::Linux => row.3,
-        Platform::Android | Platform::Ios => None,
+        Platform::Android => row.4,
+        Platform::Ios => None,
     }
 }
 
-/// `(key, macOS, Windows, Linux)` — a US-layout keyboard, by position.
+/// `(key, macOS, Windows, Linux, Android)` — a US-layout keyboard, by position.
 /// The letters, digits, space, Return and Backspace are the same codes the
 /// Android app sends (`macKeyCodeFor`/`windowsKeyCodeFor`/`linuxKeyCodeFor`
 /// in `MainActivity.kt`), so the controlled side handles both alike.
 /// A `None` is a key that platform doesn't have — see each one's comment.
 #[rustfmt::skip]
-const KEY_CODES: &[(KeyCode, Option<u16>, Option<u16>, Option<u16>)] = &[
-    (KeyCode::KeyA, Some(0x00), Some(0x41), Some(30)),
-    (KeyCode::KeyB, Some(0x0B), Some(0x42), Some(48)),
-    (KeyCode::KeyC, Some(0x08), Some(0x43), Some(46)),
-    (KeyCode::KeyD, Some(0x02), Some(0x44), Some(32)),
-    (KeyCode::KeyE, Some(0x0E), Some(0x45), Some(18)),
-    (KeyCode::KeyF, Some(0x03), Some(0x46), Some(33)),
-    (KeyCode::KeyG, Some(0x05), Some(0x47), Some(34)),
-    (KeyCode::KeyH, Some(0x04), Some(0x48), Some(35)),
-    (KeyCode::KeyI, Some(0x22), Some(0x49), Some(23)),
-    (KeyCode::KeyJ, Some(0x26), Some(0x4A), Some(36)),
-    (KeyCode::KeyK, Some(0x28), Some(0x4B), Some(37)),
-    (KeyCode::KeyL, Some(0x25), Some(0x4C), Some(38)),
-    (KeyCode::KeyM, Some(0x2E), Some(0x4D), Some(50)),
-    (KeyCode::KeyN, Some(0x2D), Some(0x4E), Some(49)),
-    (KeyCode::KeyO, Some(0x1F), Some(0x4F), Some(24)),
-    (KeyCode::KeyP, Some(0x23), Some(0x50), Some(25)),
-    (KeyCode::KeyQ, Some(0x0C), Some(0x51), Some(16)),
-    (KeyCode::KeyR, Some(0x0F), Some(0x52), Some(19)),
-    (KeyCode::KeyS, Some(0x01), Some(0x53), Some(31)),
-    (KeyCode::KeyT, Some(0x11), Some(0x54), Some(20)),
-    (KeyCode::KeyU, Some(0x20), Some(0x55), Some(22)),
-    (KeyCode::KeyV, Some(0x09), Some(0x56), Some(47)),
-    (KeyCode::KeyW, Some(0x0D), Some(0x57), Some(17)),
-    (KeyCode::KeyX, Some(0x07), Some(0x58), Some(45)),
-    (KeyCode::KeyY, Some(0x10), Some(0x59), Some(21)),
-    (KeyCode::KeyZ, Some(0x06), Some(0x5A), Some(44)),
-    (KeyCode::Digit1, Some(0x12), Some(0x31), Some(2)),
-    (KeyCode::Digit2, Some(0x13), Some(0x32), Some(3)),
-    (KeyCode::Digit3, Some(0x14), Some(0x33), Some(4)),
-    (KeyCode::Digit4, Some(0x15), Some(0x34), Some(5)),
-    (KeyCode::Digit5, Some(0x17), Some(0x35), Some(6)),
-    (KeyCode::Digit6, Some(0x16), Some(0x36), Some(7)),
-    (KeyCode::Digit7, Some(0x1A), Some(0x37), Some(8)),
-    (KeyCode::Digit8, Some(0x1C), Some(0x38), Some(9)),
-    (KeyCode::Digit9, Some(0x19), Some(0x39), Some(10)),
-    (KeyCode::Digit0, Some(0x1D), Some(0x30), Some(11)),
+const KEY_CODES: &[(KeyCode, Option<u16>, Option<u16>, Option<u16>, Option<u16>)] = &[
+    (KeyCode::KeyA, Some(0x00), Some(0x41), Some(30), Some(29)),
+    (KeyCode::KeyB, Some(0x0B), Some(0x42), Some(48), Some(30)),
+    (KeyCode::KeyC, Some(0x08), Some(0x43), Some(46), Some(31)),
+    (KeyCode::KeyD, Some(0x02), Some(0x44), Some(32), Some(32)),
+    (KeyCode::KeyE, Some(0x0E), Some(0x45), Some(18), Some(33)),
+    (KeyCode::KeyF, Some(0x03), Some(0x46), Some(33), Some(34)),
+    (KeyCode::KeyG, Some(0x05), Some(0x47), Some(34), Some(35)),
+    (KeyCode::KeyH, Some(0x04), Some(0x48), Some(35), Some(36)),
+    (KeyCode::KeyI, Some(0x22), Some(0x49), Some(23), Some(37)),
+    (KeyCode::KeyJ, Some(0x26), Some(0x4A), Some(36), Some(38)),
+    (KeyCode::KeyK, Some(0x28), Some(0x4B), Some(37), Some(39)),
+    (KeyCode::KeyL, Some(0x25), Some(0x4C), Some(38), Some(40)),
+    (KeyCode::KeyM, Some(0x2E), Some(0x4D), Some(50), Some(41)),
+    (KeyCode::KeyN, Some(0x2D), Some(0x4E), Some(49), Some(42)),
+    (KeyCode::KeyO, Some(0x1F), Some(0x4F), Some(24), Some(43)),
+    (KeyCode::KeyP, Some(0x23), Some(0x50), Some(25), Some(44)),
+    (KeyCode::KeyQ, Some(0x0C), Some(0x51), Some(16), Some(45)),
+    (KeyCode::KeyR, Some(0x0F), Some(0x52), Some(19), Some(46)),
+    (KeyCode::KeyS, Some(0x01), Some(0x53), Some(31), Some(47)),
+    (KeyCode::KeyT, Some(0x11), Some(0x54), Some(20), Some(48)),
+    (KeyCode::KeyU, Some(0x20), Some(0x55), Some(22), Some(49)),
+    (KeyCode::KeyV, Some(0x09), Some(0x56), Some(47), Some(50)),
+    (KeyCode::KeyW, Some(0x0D), Some(0x57), Some(17), Some(51)),
+    (KeyCode::KeyX, Some(0x07), Some(0x58), Some(45), Some(52)),
+    (KeyCode::KeyY, Some(0x10), Some(0x59), Some(21), Some(53)),
+    (KeyCode::KeyZ, Some(0x06), Some(0x5A), Some(44), Some(54)),
+    (KeyCode::Digit1, Some(0x12), Some(0x31), Some(2), Some(8)),
+    (KeyCode::Digit2, Some(0x13), Some(0x32), Some(3), Some(9)),
+    (KeyCode::Digit3, Some(0x14), Some(0x33), Some(4), Some(10)),
+    (KeyCode::Digit4, Some(0x15), Some(0x34), Some(5), Some(11)),
+    (KeyCode::Digit5, Some(0x17), Some(0x35), Some(6), Some(12)),
+    (KeyCode::Digit6, Some(0x16), Some(0x36), Some(7), Some(13)),
+    (KeyCode::Digit7, Some(0x1A), Some(0x37), Some(8), Some(14)),
+    (KeyCode::Digit8, Some(0x1C), Some(0x38), Some(9), Some(15)),
+    (KeyCode::Digit9, Some(0x19), Some(0x39), Some(10), Some(16)),
+    (KeyCode::Digit0, Some(0x1D), Some(0x30), Some(11), Some(7)),
     // Punctuation: kVK_ANSI_*, VK_OEM_*, KEY_*.
-    (KeyCode::Minus,        Some(0x1B), Some(0xBD), Some(12)),
-    (KeyCode::Equal,        Some(0x18), Some(0xBB), Some(13)),
-    (KeyCode::BracketLeft,  Some(0x21), Some(0xDB), Some(26)),
-    (KeyCode::BracketRight, Some(0x1E), Some(0xDD), Some(27)),
-    (KeyCode::Backslash,    Some(0x2A), Some(0xDC), Some(43)),
-    (KeyCode::Semicolon,    Some(0x29), Some(0xBA), Some(39)),
-    (KeyCode::Quote,        Some(0x27), Some(0xDE), Some(40)),
-    (KeyCode::Backquote,    Some(0x32), Some(0xC0), Some(41)),
-    (KeyCode::Comma,        Some(0x2B), Some(0xBC), Some(51)),
-    (KeyCode::Period,       Some(0x2F), Some(0xBE), Some(52)),
-    (KeyCode::Slash,        Some(0x2C), Some(0xBF), Some(53)),
-    (KeyCode::Space,     Some(0x31), Some(0x20), Some(57)),
-    (KeyCode::Enter,     Some(0x24), Some(0x0D), Some(28)),
-    (KeyCode::Tab,       Some(0x30), Some(0x09), Some(15)),
+    (KeyCode::Minus,        Some(0x1B), Some(0xBD), Some(12), Some(69)),
+    (KeyCode::Equal,        Some(0x18), Some(0xBB), Some(13), Some(70)),
+    (KeyCode::BracketLeft,  Some(0x21), Some(0xDB), Some(26), Some(71)),
+    (KeyCode::BracketRight, Some(0x1E), Some(0xDD), Some(27), Some(72)),
+    (KeyCode::Backslash,    Some(0x2A), Some(0xDC), Some(43), Some(73)),
+    (KeyCode::Semicolon,    Some(0x29), Some(0xBA), Some(39), Some(74)),
+    (KeyCode::Quote,        Some(0x27), Some(0xDE), Some(40), Some(75)),
+    (KeyCode::Backquote,    Some(0x32), Some(0xC0), Some(41), Some(68)),
+    (KeyCode::Comma,        Some(0x2B), Some(0xBC), Some(51), Some(55)),
+    (KeyCode::Period,       Some(0x2F), Some(0xBE), Some(52), Some(56)),
+    (KeyCode::Slash,        Some(0x2C), Some(0xBF), Some(53), Some(76)),
+    (KeyCode::Space,     Some(0x31), Some(0x20), Some(57), Some(62)),
+    (KeyCode::Enter,     Some(0x24), Some(0x0D), Some(28), Some(66)),
+    (KeyCode::Tab,       Some(0x30), Some(0x09), Some(15), Some(61)),
     // macOS calls Backspace "Delete" (kVK_Delete) and Delete
     // "Forward Delete" (kVK_ForwardDelete).
-    (KeyCode::Backspace, Some(0x33), Some(0x08), Some(14)),
-    (KeyCode::Escape,    Some(0x35), Some(0x1B), Some(1)),
-    (KeyCode::Delete,    Some(0x75), Some(0x2E), Some(111)),
+    (KeyCode::Backspace, Some(0x33), Some(0x08), Some(14), Some(67)),
+    (KeyCode::Escape,    Some(0x35), Some(0x1B), Some(1), Some(111)),
+    (KeyCode::Delete,    Some(0x75), Some(0x2E), Some(111), Some(112)),
     // Mac keyboards have Help (kVK_Help) where PC ones have Insert; tao
     // reports Help as Insert, so the two map onto each other.
-    (KeyCode::Insert,    Some(0x72), Some(0x2D), Some(110)),
-    (KeyCode::Home,      Some(0x73), Some(0x24), Some(102)),
-    (KeyCode::End,       Some(0x77), Some(0x23), Some(107)),
-    (KeyCode::PageUp,    Some(0x74), Some(0x21), Some(104)),
-    (KeyCode::PageDown,  Some(0x79), Some(0x22), Some(109)),
-    (KeyCode::ArrowLeft,  Some(0x7B), Some(0x25), Some(105)),
-    (KeyCode::ArrowRight, Some(0x7C), Some(0x27), Some(106)),
-    (KeyCode::ArrowUp,    Some(0x7E), Some(0x26), Some(103)),
-    (KeyCode::ArrowDown,  Some(0x7D), Some(0x28), Some(108)),
-    (KeyCode::F1,  Some(0x7A), Some(0x70), Some(59)),
-    (KeyCode::F2,  Some(0x78), Some(0x71), Some(60)),
-    (KeyCode::F3,  Some(0x63), Some(0x72), Some(61)),
-    (KeyCode::F4,  Some(0x76), Some(0x73), Some(62)),
-    (KeyCode::F5,  Some(0x60), Some(0x74), Some(63)),
-    (KeyCode::F6,  Some(0x61), Some(0x75), Some(64)),
-    (KeyCode::F7,  Some(0x62), Some(0x76), Some(65)),
-    (KeyCode::F8,  Some(0x64), Some(0x77), Some(66)),
-    (KeyCode::F9,  Some(0x65), Some(0x78), Some(67)),
-    (KeyCode::F10, Some(0x6D), Some(0x79), Some(68)),
-    (KeyCode::F11, Some(0x67), Some(0x7A), Some(87)),
-    (KeyCode::F12, Some(0x6F), Some(0x7B), Some(88)),
+    (KeyCode::Insert,    Some(0x72), Some(0x2D), Some(110), Some(124)),
+    (KeyCode::Home,      Some(0x73), Some(0x24), Some(102), Some(122)),
+    (KeyCode::End,       Some(0x77), Some(0x23), Some(107), Some(123)),
+    (KeyCode::PageUp,    Some(0x74), Some(0x21), Some(104), Some(92)),
+    (KeyCode::PageDown,  Some(0x79), Some(0x22), Some(109), Some(93)),
+    (KeyCode::ArrowLeft,  Some(0x7B), Some(0x25), Some(105), Some(21)),
+    (KeyCode::ArrowRight, Some(0x7C), Some(0x27), Some(106), Some(22)),
+    (KeyCode::ArrowUp,    Some(0x7E), Some(0x26), Some(103), Some(19)),
+    (KeyCode::ArrowDown,  Some(0x7D), Some(0x28), Some(108), Some(20)),
+    (KeyCode::F1,  Some(0x7A), Some(0x70), Some(59), Some(131)),
+    (KeyCode::F2,  Some(0x78), Some(0x71), Some(60), Some(132)),
+    (KeyCode::F3,  Some(0x63), Some(0x72), Some(61), Some(133)),
+    (KeyCode::F4,  Some(0x76), Some(0x73), Some(62), Some(134)),
+    (KeyCode::F5,  Some(0x60), Some(0x74), Some(63), Some(135)),
+    (KeyCode::F6,  Some(0x61), Some(0x75), Some(64), Some(136)),
+    (KeyCode::F7,  Some(0x62), Some(0x76), Some(65), Some(137)),
+    (KeyCode::F8,  Some(0x64), Some(0x77), Some(66), Some(138)),
+    (KeyCode::F9,  Some(0x65), Some(0x78), Some(67), Some(139)),
+    (KeyCode::F10, Some(0x6D), Some(0x79), Some(68), Some(140)),
+    (KeyCode::F11, Some(0x67), Some(0x7A), Some(87), Some(141)),
+    (KeyCode::F12, Some(0x6F), Some(0x7B), Some(88), Some(142)),
     // Modifiers, left and right apart: Shift, Control, Alt/Option and
     // Super (Command on a Mac, the Windows key on Windows, Meta on Linux).
-    (KeyCode::CapsLock,     Some(0x39), Some(0x14), Some(58)),
-    (KeyCode::ShiftLeft,    Some(0x38), Some(0xA0), Some(42)),
-    (KeyCode::ShiftRight,   Some(0x3C), Some(0xA1), Some(54)),
-    (KeyCode::ControlLeft,  Some(0x3B), Some(0xA2), Some(29)),
-    (KeyCode::ControlRight, Some(0x3E), Some(0xA3), Some(97)),
-    (KeyCode::AltLeft,      Some(0x3A), Some(0xA4), Some(56)),
-    (KeyCode::AltRight,     Some(0x3D), Some(0xA5), Some(100)),
-    (KeyCode::SuperLeft,    Some(0x37), Some(0x5B), Some(125)),
-    (KeyCode::SuperRight,   Some(0x36), Some(0x5C), Some(126)),
+    (KeyCode::CapsLock,     Some(0x39), Some(0x14), Some(58), Some(115)),
+    (KeyCode::ShiftLeft,    Some(0x38), Some(0xA0), Some(42), Some(59)),
+    (KeyCode::ShiftRight,   Some(0x3C), Some(0xA1), Some(54), Some(60)),
+    (KeyCode::ControlLeft,  Some(0x3B), Some(0xA2), Some(29), Some(113)),
+    (KeyCode::ControlRight, Some(0x3E), Some(0xA3), Some(97), Some(114)),
+    (KeyCode::AltLeft,      Some(0x3A), Some(0xA4), Some(56), Some(57)),
+    (KeyCode::AltRight,     Some(0x3D), Some(0xA5), Some(100), Some(58)),
+    (KeyCode::SuperLeft,    Some(0x37), Some(0x5B), Some(125), Some(117)),
+    (KeyCode::SuperRight,   Some(0x36), Some(0x5C), Some(126), Some(118)),
     // Keypad: kVK_ANSI_Keypad*, VK_NUMPAD*/VK_MULTIPLY etc., KEY_KP*.
-    (KeyCode::Numpad0, Some(0x52), Some(0x60), Some(82)),
-    (KeyCode::Numpad1, Some(0x53), Some(0x61), Some(79)),
-    (KeyCode::Numpad2, Some(0x54), Some(0x62), Some(80)),
-    (KeyCode::Numpad3, Some(0x55), Some(0x63), Some(81)),
-    (KeyCode::Numpad4, Some(0x56), Some(0x64), Some(75)),
-    (KeyCode::Numpad5, Some(0x57), Some(0x65), Some(76)),
-    (KeyCode::Numpad6, Some(0x58), Some(0x66), Some(77)),
-    (KeyCode::Numpad7, Some(0x59), Some(0x67), Some(71)),
-    (KeyCode::Numpad8, Some(0x5B), Some(0x68), Some(72)),
-    (KeyCode::Numpad9, Some(0x5C), Some(0x69), Some(73)),
-    (KeyCode::NumpadDecimal,  Some(0x41), Some(0x6E), Some(83)),
-    (KeyCode::NumpadAdd,      Some(0x45), Some(0x6B), Some(78)),
-    (KeyCode::NumpadSubtract, Some(0x4E), Some(0x6D), Some(74)),
-    (KeyCode::NumpadMultiply, Some(0x43), Some(0x6A), Some(55)),
-    (KeyCode::NumpadDivide,   Some(0x4B), Some(0x6F), Some(98)),
+    (KeyCode::Numpad0, Some(0x52), Some(0x60), Some(82), Some(144)),
+    (KeyCode::Numpad1, Some(0x53), Some(0x61), Some(79), Some(145)),
+    (KeyCode::Numpad2, Some(0x54), Some(0x62), Some(80), Some(146)),
+    (KeyCode::Numpad3, Some(0x55), Some(0x63), Some(81), Some(147)),
+    (KeyCode::Numpad4, Some(0x56), Some(0x64), Some(75), Some(148)),
+    (KeyCode::Numpad5, Some(0x57), Some(0x65), Some(76), Some(149)),
+    (KeyCode::Numpad6, Some(0x58), Some(0x66), Some(77), Some(150)),
+    (KeyCode::Numpad7, Some(0x59), Some(0x67), Some(71), Some(151)),
+    (KeyCode::Numpad8, Some(0x5B), Some(0x68), Some(72), Some(152)),
+    (KeyCode::Numpad9, Some(0x5C), Some(0x69), Some(73), Some(153)),
+    (KeyCode::NumpadDecimal,  Some(0x41), Some(0x6E), Some(83), Some(158)),
+    (KeyCode::NumpadAdd,      Some(0x45), Some(0x6B), Some(78), Some(157)),
+    (KeyCode::NumpadSubtract, Some(0x4E), Some(0x6D), Some(74), Some(156)),
+    (KeyCode::NumpadMultiply, Some(0x43), Some(0x6A), Some(55), Some(155)),
+    (KeyCode::NumpadDivide,   Some(0x4B), Some(0x6F), Some(98), Some(154)),
     // Windows has one virtual key for both Enters (the keypad one differs
     // only by a scan-code flag a VK can't carry), so the keypad's arrives
     // as the main Enter there.
-    (KeyCode::NumpadEnter,    Some(0x4C), Some(0x0D), Some(96)),
+    (KeyCode::NumpadEnter,    Some(0x4C), Some(0x0D), Some(96), Some(160)),
     // Mac and Linux keypads have "="; Windows has no virtual key for one.
-    (KeyCode::NumpadEqual,    Some(0x51), None,       Some(117)),
+    (KeyCode::NumpadEqual,    Some(0x51), None,       Some(117), Some(161)),
     // A Mac keypad's Clear (kVK_ANSI_KeypadClear) sits where Num Lock is,
     // and tao reports it as Num Lock.
-    (KeyCode::NumLock,        Some(0x47), Some(0x90), Some(69)),
+    (KeyCode::NumLock,        Some(0x47), Some(0x90), Some(69), Some(143)),
 ];
 
 #[cfg(test)]
@@ -1256,8 +1258,8 @@ mod tests {
 
     #[test]
     fn every_platforms_native_codes_map_back_to_their_keys() {
-        for &(key, mac, windows, linux) in KEY_CODES {
-            for (code, platform) in [(mac, Platform::MacOs), (windows, Platform::Windows), (linux, Platform::Linux)] {
+        for &(key, mac, windows, linux, android) in KEY_CODES {
+            for (code, platform) in [(mac, Platform::MacOs), (windows, Platform::Windows), (linux, Platform::Linux), (android, Platform::Android)] {
                 // Windows gives Enter and Numpad Enter the one VK_RETURN; a
                 // low-level hook tells them apart by its extended flag (see
                 // input_share/windows.rs), so the lookup answers Enter.
@@ -1272,10 +1274,11 @@ mod tests {
         assert_eq!(key_from_native_code(0xA2, Platform::Windows), Some(KeyCode::ControlLeft), "a low-level hook's VK_LCONTROL");
         assert_eq!(key_from_native_code(29, Platform::Linux), Some(KeyCode::ControlLeft), "evdev KEY_LEFTCTRL");
         assert_eq!(key_from_native_code(0x3B, Platform::MacOs), Some(KeyCode::ControlLeft));
-        assert_eq!(key_from_native_code(30, Platform::Android), None);
+        assert_eq!(key_from_native_code(30, Platform::Ios), None);
     }
 
-    const DESKTOPS: [Platform; 3] = [Platform::MacOs, Platform::Windows, Platform::Linux];
+    /// Every platform that takes a keyboard.
+    const CONTROLLABLE: [Platform; 4] = [Platform::MacOs, Platform::Windows, Platform::Linux, Platform::Android];
 
     /// Every key the viewer is meant to send — the brief's full list.
     const EXPECTED_KEYS: &[KeyCode] = &[
@@ -1309,7 +1312,7 @@ mod tests {
     #[test]
     fn every_expected_key_has_a_code_on_every_desktop_or_is_deliberately_absent() {
         for &key in EXPECTED_KEYS {
-            for platform in DESKTOPS {
+            for platform in CONTROLLABLE {
                 let absent = DELIBERATELY_ABSENT.contains(&(key, platform));
                 assert_eq!(native_key_code(key, platform).is_none(), absent, "{key:?} on {platform:?}");
             }
@@ -1324,7 +1327,7 @@ mod tests {
 
     #[test]
     fn no_two_keys_share_a_code_on_one_platform_except_known_aliases() {
-        for platform in DESKTOPS {
+        for platform in CONTROLLABLE {
             for (i, a) in KEY_CODES.iter().enumerate() {
                 for b in &KEY_CODES[i + 1..] {
                     let (Some(code_a), Some(code_b)) = (native_key_code(a.0, platform), native_key_code(b.0, platform)) else {
@@ -1364,9 +1367,13 @@ mod tests {
     }
 
     #[test]
-    fn phones_have_no_key_codes() {
-        assert_eq!(native_key_code(KeyCode::KeyA, Platform::Android), None);
-        assert_eq!(native_key_code(KeyCode::KeyA, Platform::Ios), None);
+    fn an_iphone_has_no_key_codes_and_android_has_its_own() {
+        assert!(KEY_CODES.iter().all(|row| native_key_code(row.0, Platform::Ios).is_none()));
+        // A Mac's Command+C arrives as Control+C, a PC's as it is.
+        let mac = KeyTranslator::new(true, Platform::Android);
+        let pc = KeyTranslator::new(false, Platform::Android);
+        assert_eq!((mac.code(KeyCode::SuperLeft), mac.code(KeyCode::KeyC)), (Some(113), Some(31)), "KEYCODE_CTRL_LEFT, KEYCODE_C");
+        assert_eq!(pc.code(KeyCode::ControlLeft), Some(113));
     }
 
     #[test]

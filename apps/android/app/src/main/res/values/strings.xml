@@ -9,4 +9,8 @@
     <string name="foreground_notification_title">Continuity is running</string>
     <string name="share_target_label">Continuity</string>
     <string name="foreground_notification_text">Syncing clipboard and files with paired devices</string>
+    <string name="notification_channel_requests">Requests from computers</string>
+    <string name="notification_channel_requests_description">A computer asking to use this phone with its keyboard and mouse</string>
+    <string name="input_control_summary">Use this phone with a computer\'s keyboard and mouse</string>
+    <string name="input_control_description">Lets the computers you allow in Continuity move a pointer, tap, scroll and type on this phone. They do nothing while it\'s locked.\n\nContinuity looks at what\'s on the screen only to scroll and, before Android 13, to type into the text field you\'re in. It never stores that or sends it anywhere.\n\nYou can turn this off at any time, here or under Keyboard and mouse in Continuity\'s menu.</string>
 </resources>

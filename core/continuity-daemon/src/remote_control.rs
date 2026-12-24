@@ -6,9 +6,10 @@ use tokio::sync::mpsc;
 /// `MediaController` — macOS, Windows and Linux have real implementations
 /// (`continuityd`'s `MacRemoteControlHost`/`WindowsRemoteControlHost`/
 /// `LinuxRemoteControlHost`, compiled in only behind the `remote-control`
-/// Cargo feature there, see `core/continuityd/Cargo.toml`); every other
-/// shell (Android/iOS, and any desktop build with that feature disabled
-/// for a "lite" release) wires in `NoopRemoteControlHost`.
+/// Cargo feature there, see `core/continuityd/Cargo.toml`). Android takes
+/// input but never shows its screen (`continuity-ffi`'s `InputBridge`).
+/// iOS, and any desktop build with that feature disabled for a "lite"
+/// release, wire in `NoopRemoteControlHost`.
 ///
 /// Being a paired, trusted peer is not the same thing as being allowed to
 /// take over this device's keyboard, mouse, and screen — the engine asks
@@ -20,9 +21,24 @@ pub trait RemoteControlHost: Send + Sync {
     /// `false` means this host can't be remotely controlled at all — the
     /// engine auto-declines any `RemoteControlRequest` without bothering
     /// the local user with a prompt for a capability that doesn't exist
-    /// here (Android/iOS, or a "lite" build).
+    /// here (iOS, or a "lite" build).
     fn is_available(&self) -> bool {
         true
+    }
+
+    /// Whether this device can show its screen to the controller. `false`:
+    /// it only takes a keyboard and mouse, and a request for the screen is
+    /// declined without asking the local user.
+    fn can_show_screen(&self) -> bool {
+        true
+    }
+
+    /// Why this device wouldn't take a keyboard and mouse right now, when
+    /// its user has to do something about that first (on Android, turn it
+    /// on). Checked before anyone is asked; the controller is given the
+    /// reason instead of a plain "declined".
+    fn input_only_blocked(&self) -> Option<String> {
+        None
     }
 
     /// Injects one input event. Only ever called for an event that

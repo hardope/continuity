@@ -301,6 +301,9 @@ struct DeviceView: View {
     /// What the Keyboard and Mouse row says about this device.
     private var sharedEdgeDetail: String {
         guard let edge = device.sharedEdge else {
+            if device.platform == .android {
+                return "Place \(device.name) at an edge of this screen to use it with this Mac's mouse and keyboard. First turn on Keyboard and mouse in Continuity's menu there."
+            }
             return "Place \(device.name) at an edge of this screen to drive it with this Mac's mouse and keyboard, without seeing its screen."
         }
         if status.sharingInputWith == device.id {
@@ -393,6 +396,32 @@ struct DeviceView: View {
                         }
                         .labelsHidden()
                         .frame(width: 150)
+                    }
+                }
+            }
+            if device.offersNotifications {
+                PageSection(title: "Notifications") {
+                    ToggleRow(
+                        title: "Show \(device.name)'s notifications",
+                        detail: device.showNotifications == true
+                            ? "They're sent while both are connected, for the apps chosen on \(device.name): open Continuity there and choose Notifications in its menu."
+                            : "Then choose this \(here), and which apps to share, on \(device.name): open Continuity there and choose Notifications in its menu.",
+                        isOn: Binding(
+                            get: { device.showNotifications == true },
+                            set: { model.setShowNotifications(device, $0) }
+                        )
+                    )
+                    if device.showNotifications == true {
+                        ForEach(device.notificationApps ?? []) { app in
+                            ToggleRow(
+                                title: app.name,
+                                detail: app.muted ? "Not shown on this \(here)" : "Shown",
+                                isOn: Binding(
+                                    get: { !app.muted },
+                                    set: { model.setNotificationApp(device, app, muted: !$0) }
+                                )
+                            )
+                        }
                     }
                 }
             }

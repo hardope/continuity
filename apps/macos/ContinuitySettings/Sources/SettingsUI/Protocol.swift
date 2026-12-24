@@ -56,10 +56,11 @@ public struct Status: Decodable, Equatable {
     }
 
     /// Whether a device's page offers to place it at an edge of this screen
-    /// for keyboard-and-mouse sharing: this Mac can, and it's a computer.
+    /// for keyboard-and-mouse sharing: this Mac can, and it's a computer or
+    /// an Android phone.
     public func canShareInput(with device: PairedDevice) -> Bool {
         guard canShareInput == true, let platform = device.platform else { return false }
-        return [Platform.macOS, .windows, .linux].contains(platform)
+        return [Platform.macOS, .windows, .linux, .android].contains(platform)
     }
 
     /// The permissions remote control of this Mac still needs, in the
@@ -257,10 +258,16 @@ public struct PairedDevice: Decodable, Equatable, Identifiable {
     /// The edge of this screen the device is placed at for
     /// keyboard-and-mouse sharing, if any.
     public var sharedEdge: ScreenEdge?
+    // Optional so a window newer than the running continuityd still opens.
+    /// Whether its notifications are shown on this Mac.
+    public var showNotifications: Bool?
+    /// The apps it has sent notifications from, sorted by name.
+    public var notificationApps: [NotificationApp]?
 
     public init(
         id: String, name: String, platform: Platform?, connected: Bool, pairedAtUnix: UInt64,
-        remoteControlAllowed: Bool, unlockAllowed: Bool, sharedEdge: ScreenEdge? = nil
+        remoteControlAllowed: Bool, unlockAllowed: Bool, sharedEdge: ScreenEdge? = nil,
+        showNotifications: Bool? = nil, notificationApps: [NotificationApp]? = nil
     ) {
         self.id = id
         self.name = name
@@ -270,6 +277,27 @@ public struct PairedDevice: Decodable, Equatable, Identifiable {
         self.remoteControlAllowed = remoteControlAllowed
         self.unlockAllowed = unlockAllowed
         self.sharedEdge = sharedEdge
+        self.showNotifications = showNotifications
+        self.notificationApps = notificationApps
+    }
+
+    /// Whether its page has a Notifications section: phones are the only
+    /// devices that send theirs so far. One already on stays listed while
+    /// it's offline, to be turned off.
+    public var offersNotifications: Bool {
+        platform == .android || showNotifications == true
+    }
+}
+
+public struct NotificationApp: Decodable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var muted: Bool
+
+    public init(id: String, name: String, muted: Bool) {
+        self.id = id
+        self.name = name
+        self.muted = muted
     }
 }
 

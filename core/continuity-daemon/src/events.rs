@@ -1,4 +1,4 @@
-use continuity_proto::{DeviceInfo, InputEventKind, MediaCommand, NowPlayingInfo, ScreenEdge, ScreenLockAction, ScreenLockOutcome, ScreenSize};
+use continuity_proto::{DeviceInfo, InputEventKind, MediaCommand, NotificationInfo, NowPlayingInfo, ScreenEdge, ScreenLockAction, ScreenLockOutcome, ScreenSize};
 
 /// Which side of an active remote-control session this device is on —
 /// tells a shell which UI to show: `Controlling` gets the live screen
@@ -184,6 +184,27 @@ pub enum SyncEvent {
     /// device's `ScreenLockController` is available, since there's
     /// nothing to allow otherwise.
     UnlockPermissionChanged { peer_id: String, peer_name: String, allowed: bool },
+    /// A notification appeared on a peer whose notifications are shown here,
+    /// or one shown earlier changed (same `key`).
+    NotificationReceived { peer_id: String, peer_name: String, notification: NotificationInfo },
+    /// It's gone from the peer: take it away here too.
+    NotificationRemoved { peer_id: String, key: String },
+    /// A peer's user dismissed one of *this* device's notifications there.
+    NotificationDismissed { peer_id: String, key: String },
+    /// Notification sharing with one paired peer: whether this device's are
+    /// sent to it (`send`), whether its own are shown here (`show`), and
+    /// whether it says it shows this device's (`peer_shows`, `None` until it
+    /// has said so, and for good from a peer older than v5). Emitted
+    /// for every paired peer at startup, on every `Connected`, and on any
+    /// change.
+    NotificationSharingChanged { peer_id: String, peer_name: String, send: bool, show: bool, peer_shows: Option<bool> },
+    /// Whether one paired peer may control this device without asking first.
+    /// Emitted for every paired peer at startup, on every `Connected`, and
+    /// whenever it's set; only when this device can be controlled at all.
+    RemoteControlAllowedChanged { peer_id: String, peer_name: String, allowed: bool },
+    /// A peer would now take this device's keyboard and mouse
+    /// (`Message::InputSharingReady`).
+    InputSharingReady { peer_id: String },
 }
 
 /// The `SyncEvent::FileTransferFailed` reason for a transfer cancelled on
@@ -322,9 +343,8 @@ pub enum EngineCommand {
     SetUnlockAllowed { peer_crypto_id: String, allowed: bool },
     /// Sets or clears the remembered "allowed to control this device"
     /// answer for one paired peer (see `TrustStore::set_remote_control_allowed`)
-    /// — cleared, that peer's next remote-control request asks again. For
-    /// a desktop settings window; no event confirms it, since nothing on
-    /// the wire changes (the settings window re-reads the trust store).
+    /// — cleared, that peer's next remote-control request asks again.
+    /// Confirmed by `SyncEvent::RemoteControlAllowedChanged`.
     SetRemoteControlAllowed { peer_crypto_id: String, allowed: bool },
     /// Puts `text` on one peer's clipboard — a targeted, one-off version of
     /// the clipboard sync that normally broadcasts to everyone, for
@@ -332,4 +352,21 @@ pub enum EngineCommand {
     /// share sheet, say). Goes out as an ordinary `ClipboardUpdate`, so
     /// even a v1 peer understands it.
     SendText { peer_crypto_id: String, text: String },
+    /// Sends one of this device's notifications to every connected peer
+    /// that's both allowed to have them and shows them. The shell has
+    /// already left out what its user doesn't share.
+    ShareNotification { notification: NotificationInfo },
+    /// That notification is gone from this device. Any key can be given;
+    /// ones never shared are ignored.
+    NotificationGone { key: String },
+    /// The user dismissed a peer's notification on this device.
+    DismissNotification { peer_crypto_id: String, key: String },
+    /// Whether this device's notifications are sent to one paired peer.
+    /// Turned off, the ones it's showing are taken back.
+    SetSendNotifications { peer_crypto_id: String, send: bool },
+    /// Whether one paired peer's notifications are shown on this device.
+    SetShowNotifications { peer_crypto_id: String, show: bool },
+    /// This device would now take a keyboard and mouse when it wouldn't
+    /// before: tells one connected peer, or all of them (`None`).
+    AnnounceInputSharingReady { peer_crypto_id: Option<String> },
 }

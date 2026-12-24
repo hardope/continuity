@@ -12,7 +12,12 @@
         "paired_at_unix": 1756000000,
         "remote_control_allowed": true,
         "unlock_allowed": false,
-        "shared_edge": "right"
+        "shared_edge": "right",
+        "show_notifications": true,
+        "notification_apps": [
+          { "id": "com.google.android.gm", "name": "Gmail", "muted": true },
+          { "id": "com.whatsapp", "name": "WhatsApp", "muted": false }
+        ]
       },
       {
         "id": "office",
@@ -22,7 +27,9 @@
         "paired_at_unix": 1757500000,
         "remote_control_allowed": false,
         "unlock_allowed": false,
-        "shared_edge": null
+        "shared_edge": null,
+        "show_notifications": false,
+        "notification_apps": []
       }
     ],
     "nearby": [{ "id": "tab", "name": "Galaxy Tab S9", "platform": "android" }],

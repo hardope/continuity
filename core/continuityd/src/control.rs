@@ -61,6 +61,10 @@ const FINISHED_TRANSFERS_KEPT: usize = 20;
 const UNANNOUNCED_FILE: &str = "A file";
 const UNANNOUNCED_DEVICE: &str = "a device";
 
+/// Apps listed per device under its notifications. More than any phone has
+/// sending them; past it, new ones are shown but can't be muted.
+const NOTIFICATION_APPS_KEPT: usize = 300;
+
 /// One request, tagged by `op`. The connection's token is checked before
 /// this is even parsed.
 #[derive(Debug, Deserialize, PartialEq)]
@@ -76,6 +80,11 @@ pub enum ControlOp {
     SetRemoteControlAllowed { device: String, allowed: bool },
     /// Linux only — the one platform that can be unlocked remotely.
     SetUnlockAllowed { device: String, allowed: bool },
+    /// Whether a paired device's notifications are shown on this computer.
+    SetShowNotifications { device: String, show: bool },
+    /// Mutes one app of a device whose notifications are shown here, or
+    /// brings it back. Only an app that device has sent one from.
+    SetNotificationAppMuted { device: String, app: String, muted: bool },
     /// Places a paired computer at an edge of this screen for
     /// keyboard-and-mouse sharing (`None` takes it away): moving the cursor
     /// off that edge then drives that computer until it comes back. Refused
@@ -264,6 +273,17 @@ pub struct PairedDevice {
     /// The edge of this screen the device is placed at for
     /// keyboard-and-mouse sharing, if any.
     pub shared_edge: Option<ScreenEdge>,
+    /// Whether its notifications are shown on this computer.
+    pub show_notifications: bool,
+    /// The apps it has sent notifications from, sorted by name.
+    pub notification_apps: Vec<NotificationApp>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct NotificationApp {
+    pub id: String,
+    pub name: String,
+    pub muted: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -290,6 +310,10 @@ pub struct AppSettings {
     /// keyboard-and-mouse sharing, by device id.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub shared_edges: HashMap<String, ScreenEdge>,
+    /// The apps each device has sent notifications from, by device id, and
+    /// which of them are muted here.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub notification_apps: HashMap<String, Vec<NotificationApp>>,
     /// Whatever a newer version wrote that this one doesn't know, kept as
     /// it was rather than dropped the next time this version saves.
     #[serde(flatten)]
@@ -527,6 +551,13 @@ impl ControlState {
         self.settings.lock().unwrap().shared_edges.clone()
     }
 
+    /// Whether a phone is placed at an edge of this screen. It comes and
+    /// goes all day, and asks for sharing again each time.
+    pub fn is_placed_phone(&self, peer_id: &str) -> bool {
+        let phone = self.live.lock().unwrap().platforms.get(peer_id) == Some(&Platform::Android);
+        phone && self.settings.lock().unwrap().shared_edges.contains_key(peer_id)
+    }
+
     /// Called after every change to the shared edges.
     pub fn set_on_shared_edges_changed(&self, callback: impl Fn() + Send + Sync + 'static) {
         *self.shared_edges_changed.lock().unwrap() = Some(Box::new(callback));
@@ -578,6 +609,59 @@ impl ControlState {
         }
         self.bump();
         Ok(())
+    }
+
+    /// Whether a notification that just arrived from `device` is shown: not
+    /// if its app is muted. The first from an app also lists that app in the
+    /// window, to be muted there.
+    pub fn admit_notification(&self, device: &str, app: &str, app_name: &str) -> bool {
+        let mut settings = self.settings.lock().unwrap();
+        let apps = settings.notification_apps.entry(device.to_string()).or_default();
+        if let Some(known) = apps.iter().find(|known| known.id == app) {
+            return !known.muted;
+        }
+        if apps.len() >= NOTIFICATION_APPS_KEPT {
+            return true;
+        }
+        apps.push(NotificationApp { id: app.to_string(), name: app_name.to_string(), muted: false });
+        apps.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
+        self.save_notification_apps(&settings);
+        drop(settings);
+        self.bump();
+        true
+    }
+
+    fn set_notification_app_muted(&self, device: &str, app: &str, muted: bool) -> Result<(), String> {
+        let mut settings = self.settings.lock().unwrap();
+        let mut changed = settings.clone();
+        let known = changed.notification_apps.get_mut(device).and_then(|apps| apps.iter_mut().find(|known| known.id == app));
+        known.ok_or("That app isn't listed anymore.")?.muted = muted;
+        if let Some(path) = &self.settings_path {
+            changed.save(path).map_err(|e| format!("Couldn't save the change: {e}"))?;
+        }
+        *settings = changed;
+        drop(settings);
+        self.bump();
+        Ok(())
+    }
+
+    /// Along with a forgotten device (`None`: all of them) goes the record
+    /// of its apps.
+    pub fn forget_notification_apps(&self, device: Option<&str>) {
+        let mut settings = self.settings.lock().unwrap();
+        let had_any = match device {
+            Some(device) => settings.notification_apps.remove(device).is_some(),
+            None => !std::mem::take(&mut settings.notification_apps).is_empty(),
+        };
+        if had_any {
+            self.save_notification_apps(&settings);
+        }
+    }
+
+    fn save_notification_apps(&self, settings: &AppSettings) {
+        if let Some(Err(e)) = self.settings_path.as_ref().map(|path| settings.save(path)) {
+            tracing::warn!("couldn't save which apps have sent notifications: {e}");
+        }
     }
 
     /// Mirrors the parts of an engine event a Continuity window shows.
@@ -695,7 +779,10 @@ impl ControlState {
             }
             SyncEvent::WasReset => live.connected.clear(),
             SyncEvent::PausedStateChanged { paused } => live.paused = *paused,
-            SyncEvent::UnlockPermissionChanged { .. } | SyncEvent::RevokedByPeer { .. } => {}
+            SyncEvent::UnlockPermissionChanged { .. }
+            | SyncEvent::RemoteControlAllowedChanged { .. }
+            | SyncEvent::NotificationSharingChanged { .. }
+            | SyncEvent::RevokedByPeer { .. } => {}
             _ => return,
         }
         live.generation += 1;
@@ -810,6 +897,7 @@ impl ControlState {
             .map_err(|e| tracing::warn!("couldn't read the trust store for the Continuity window: {e}"))
             .ok();
         let shared_edges = self.shared_edges();
+        let notification_apps = self.settings.lock().unwrap().notification_apps.clone();
         let live = self.live.lock().unwrap();
         let mut devices: Vec<PairedDevice> = trust
             .as_ref()
@@ -825,6 +913,8 @@ impl ControlState {
                         remote_control_allowed: trust.is_remote_control_allowed(&d.id),
                         unlock_allowed: trust.is_unlock_allowed(&d.id),
                         shared_edge: shared_edges.get(&d.id).copied(),
+                        show_notifications: trust.shows_notifications_from(&d.id),
+                        notification_apps: notification_apps.get(&d.id).cloned().unwrap_or_default(),
                     })
                     .collect()
             })
@@ -914,6 +1004,11 @@ impl ControlState {
                 paired(&device)?;
                 EngineCommand::SetUnlockAllowed { peer_crypto_id: device, allowed }
             }
+            ControlOp::SetShowNotifications { device, show } => {
+                paired(&device)?;
+                EngineCommand::SetShowNotifications { peer_crypto_id: device, show }
+            }
+            ControlOp::SetNotificationAppMuted { device, app, muted } => return self.set_notification_app_muted(&device, &app, muted),
             ControlOp::SetSharedEdge { device, edge } => return self.set_shared_edge(&device, edge),
             ControlOp::Connect { device } => EngineCommand::ReconnectPeer { peer_crypto_id: device },
             ControlOp::Disconnect { device } => EngineCommand::DisconnectPeer { peer_crypto_id: device },
@@ -1188,6 +1283,11 @@ mod tests {
                     remote_control_allowed: true,
                     unlock_allowed: false,
                     shared_edge: Some(ScreenEdge::Right),
+                    show_notifications: true,
+                    notification_apps: vec![
+                        NotificationApp { id: "com.google.android.gm".into(), name: "Gmail".into(), muted: true },
+                        NotificationApp { id: "com.whatsapp".into(), name: "WhatsApp".into(), muted: false },
+                    ],
                 },
                 PairedDevice {
                     id: "office".into(),
@@ -1198,6 +1298,8 @@ mod tests {
                     remote_control_allowed: false,
                     unlock_allowed: false,
                     shared_edge: None,
+                    show_notifications: false,
+                    notification_apps: vec![],
                 },
             ],
             nearby: vec![NearbyDevice { id: "tab".into(), name: "Galaxy Tab S9".into(), platform: Platform::Android }],
@@ -1568,6 +1670,31 @@ mod tests {
 
         let unlock = state.apply(ControlOp::SetUnlockAllowed { device: "phone".into(), allowed: true }, &tx);
         assert_eq!(unlock.is_ok(), cfg!(target_os = "linux"));
+    }
+
+    #[test]
+    fn notification_apps_are_listed_as_they_turn_up_and_can_be_muted() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = state(&dir);
+        pair(&dir, "phone", "pixel");
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mute = |app: &str, muted| state.apply(ControlOp::SetNotificationAppMuted { device: "phone".into(), app: app.into(), muted }, &tx);
+
+        assert!(mute("chat", true).is_err(), "never sent anything");
+        assert!(state.admit_notification("phone", "mail", "Mail"));
+        assert!(state.admit_notification("phone", "chat", "chat"));
+        mute("chat", true).unwrap();
+        assert!(!state.admit_notification("phone", "chat", "chat"));
+        assert!(state.admit_notification("phone", "mail", "Mail"), "only that app");
+        let apps = &state.status().devices[0].notification_apps;
+        assert_eq!(apps.iter().map(|a| (a.name.as_str(), a.muted)).collect::<Vec<_>>(), [("chat", true), ("Mail", false)]);
+
+        assert!(state.apply(ControlOp::SetShowNotifications { device: "nobody".into(), show: true }, &tx).is_err());
+        state.apply(ControlOp::SetShowNotifications { device: "phone".into(), show: true }, &tx).unwrap();
+        assert!(matches!(rx.try_recv(), Ok(EngineCommand::SetShowNotifications { show: true, .. })));
+
+        state.forget_notification_apps(Some("phone"));
+        assert!(state.status().devices[0].notification_apps.is_empty());
     }
 
     #[test]

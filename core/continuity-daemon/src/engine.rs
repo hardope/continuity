@@ -29,6 +29,7 @@ use tokio::task::{AbortHandle, JoinHandle};
 /// from it, and the resume state that outlives it — see that module's own
 /// docs. Everything below this point that still talks about `FileChunk`s is
 /// the in-band path, kept unchanged for peers older than v3.
+mod notifications;
 mod transfer;
 
 /// In-band (pre-v3) `FileChunk` size — see `transfer::FRAME_SIZE` for the
@@ -423,6 +424,11 @@ struct SharedState {
     /// for whether a session's frames should carry this computer's pointer
     /// (`pointer_in_frames_for`).
     peer_platforms: Mutex<HashMap<String, Platform>>,
+    /// Whether each peer said, on its latest connection, that it shows this
+    /// device's notifications (`Message::NotificationPreference`).
+    peers_showing_notifications: Mutex<HashMap<String, bool>>,
+    /// This device's notifications each peer has been sent, by key.
+    shared_notifications: Mutex<HashMap<String, HashMap<String, notifications::Shared>>>,
     /// Notified (`notify_waiters`) whenever a peer's mesh connection comes
     /// up, right after its `peer_senders` entry exists — a v3 transfer
     /// stalled because the mesh dropped waits on this to re-offer.
@@ -1408,6 +1414,8 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
         peer_senders: Mutex::new(HashMap::new()),
         peer_protocol_versions: Mutex::new(HashMap::new()),
         peer_platforms: Mutex::new(HashMap::new()),
+        peers_showing_notifications: Mutex::new(HashMap::new()),
+        shared_notifications: Mutex::new(HashMap::new()),
         peer_connected: Notify::new(),
         last_programmatic_hash: Mutex::new(None),
         pending_pairings: Mutex::new(HashMap::new()),
@@ -1439,6 +1447,11 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
 
     state.emit(SyncEvent::Listening { port });
     emit_initial_unlock_permissions(&state);
+    let paired: Vec<String> = state.trust_store.lock().unwrap().list().map(|d| d.id.clone()).collect();
+    for peer_id in paired {
+        emit_remote_control_allowed(&state, &peer_id);
+    }
+    notifications::emit_all_sharing(&state);
 
     let mut tasks = Vec::new();
 
@@ -1702,6 +1715,7 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
                         if let Err(e) = state.trust_store.lock().unwrap().clear() {
                             tracing::warn!("failed to clear trust store during reset: {e}");
                         }
+                        notifications::forget(&state, None);
                         state.emit(SyncEvent::WasReset);
                     }
                     EngineCommand::SetPaused(paused) => {
@@ -1776,6 +1790,7 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
                             Some(&peer_crypto_id),
                             &format!("cancelled: '{peer_name}' was forgotten"),
                         );
+                        notifications::forget(&state, Some(&peer_crypto_id));
                         state.emit(SyncEvent::WasRevoked { peer_id: peer_crypto_id.clone(), peer_name });
 
                         // Queuing onto `tx` above only *schedules* the
@@ -1889,6 +1904,7 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
                         if let Err(e) = state.trust_store.lock().unwrap().allow_remote_control(&peer_crypto_id) {
                             tracing::warn!("couldn't persist remote-control trust for '{peer_crypto_id}': {e}");
                         }
+                        emit_remote_control_allowed(&state, &peer_crypto_id);
                         accept_remote_control_session(&state, peer_crypto_id, session_id, screen);
                     }
                     EngineCommand::SendInputEvent { peer_crypto_id, event } => {
@@ -1921,6 +1937,7 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
                             tracing::warn!("couldn't persist remote-control consent for '{peer_crypto_id}': {e}");
                             state.emit(SyncEvent::Error(format!("Couldn't save the remote control setting: {e}")));
                         }
+                        emit_remote_control_allowed(&state, &peer_crypto_id);
                     }
                     EngineCommand::SetUnlockAllowed { peer_crypto_id, allowed } => {
                         let (result, peer_name, now_allowed) = {
@@ -1948,6 +1965,20 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
                             }
                         }
                     }
+                    EngineCommand::ShareNotification { notification } => notifications::share(&state, notification),
+                    EngineCommand::NotificationGone { key } => notifications::gone(&state, &key),
+                    EngineCommand::DismissNotification { peer_crypto_id, key } => notifications::dismiss(&state, &peer_crypto_id, key),
+                    EngineCommand::AnnounceInputSharingReady { peer_crypto_id } => {
+                        let versions = state.peer_protocol_versions.lock().unwrap().clone();
+                        for (peer_id, tx) in state.peer_senders.lock().unwrap().iter() {
+                            let meant = peer_crypto_id.as_ref().map_or(true, |id| id == peer_id);
+                            if meant && versions.get(peer_id).is_some_and(|v| *v >= INPUT_SHARING_READY_VERSION) {
+                                let _ = tx.send(Message::InputSharingReady);
+                            }
+                        }
+                    }
+                    EngineCommand::SetSendNotifications { peer_crypto_id, send } => notifications::set_send(&state, &peer_crypto_id, send),
+                    EngineCommand::SetShowNotifications { peer_crypto_id, show } => notifications::set_show(&state, &peer_crypto_id, show),
                     EngineCommand::SendText { peer_crypto_id, text } => {
                         if text.is_empty() {
                             continue;
@@ -1982,6 +2013,22 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
         tasks,
         state,
     })
+}
+
+/// The first protocol version that knows `Message::InputSharingReady`.
+const INPUT_SHARING_READY_VERSION: u32 = 5;
+
+/// Reports whether a paired peer may control this device without asking.
+fn emit_remote_control_allowed(state: &SharedState, peer_id: &str) {
+    if !state.remote_control.is_available() {
+        return;
+    }
+    let (peer_name, allowed) = {
+        let trust_store = state.trust_store.lock().unwrap();
+        let Some(device) = trust_store.get(peer_id) else { return };
+        (device.name.clone(), trust_store.is_remote_control_allowed(peer_id))
+    };
+    state.emit(SyncEvent::RemoteControlAllowedChanged { peer_id: peer_id.to_string(), peer_name, allowed });
 }
 
 /// Tells the shell about every peer already allowed to unlock this device,
@@ -2269,6 +2316,7 @@ async fn handle_connection_inner(
         let allowed = state.trust_store.lock().unwrap().is_unlock_allowed(&peer.id);
         state.emit(SyncEvent::UnlockPermissionChanged { peer_id: peer.id.clone(), peer_name: peer.name.clone(), allowed });
     }
+    emit_remote_control_allowed(state, &peer.id);
 
     let (mut read_half, mut write_half) = tokio::io::split(conn);
     let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
@@ -2279,6 +2327,7 @@ async fn handle_connection_inner(
         .lock()
         .unwrap()
         .insert(peer_crypto_id.to_string(), tx.clone());
+    notifications::on_connected(state, &peer.id);
     // After `peer_senders` has the entry — a stalled v3 transfer woken by
     // this looks it up straight away to re-offer.
     state.peer_connected.notify_waiters();
@@ -2490,13 +2539,21 @@ async fn handle_connection_inner(
                     break;
                 }
                 Ok(Message::RemoteControlRequest { session_id, screen }) => {
-                    if !state.remote_control.is_available() {
+                    if !state.remote_control.is_available() || (screen && !state.remote_control.can_show_screen()) {
                         // Nothing for the local user to decide — this
                         // device genuinely can't be remotely controlled
-                        // (Android/iOS, or a "lite" desktop build), so
-                        // auto-decline instead of surfacing a prompt for
+                        // (iOS, or a "lite" desktop build) or has no way to
+                        // show its screen (Android), so auto-decline instead of surfacing a prompt for
                         // a capability that doesn't exist.
                         if let Some(tx) = state.peer_senders.lock().unwrap().get(&peer.id) {
+                            let _ = tx.send(Message::RemoteControlResponse { session_id, accepted: false, screen_size: None });
+                        }
+                        continue;
+                    }
+                    if let Some(why) = state.remote_control.input_only_blocked().filter(|_| !screen) {
+                        if let Some(tx) = state.peer_senders.lock().unwrap().get(&peer.id) {
+                            let reason = format!("{} can't take a keyboard and mouse: {why}", state.my_device.name);
+                            let _ = tx.send(Message::RemoteControlEnded { session_id: session_id.clone(), reason: Some(reason) });
                             let _ = tx.send(Message::RemoteControlResponse { session_id, accepted: false, screen_size: None });
                         }
                         continue;
@@ -2634,6 +2691,11 @@ async fn handle_connection_inner(
                         outcome,
                     });
                 }
+                Ok(Message::InputSharingReady) => state.emit(SyncEvent::InputSharingReady { peer_id: peer.id.clone() }),
+                Ok(Message::NotificationPreference { show }) => notifications::on_preference(state, &peer.id, show),
+                Ok(Message::NotificationPosted { notification }) => notifications::on_posted(state, &peer, notification),
+                Ok(Message::NotificationRemoved { key }) => state.emit(SyncEvent::NotificationRemoved { peer_id: peer.id.clone(), key }),
+                Ok(Message::NotificationDismiss { key }) => notifications::on_dismiss(state, &peer.id, key),
                 Ok(other) => tracing::debug!("ignoring unhandled message from '{}': {other:?}", peer.name),
                 // A well-framed message this version can't parse — almost
                 // always a message type from a newer peer. The length

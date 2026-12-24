@@ -26,6 +26,15 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
+    <!-- The apps listed on the Notifications screen: without this, Android 11+
+         hides other apps from this one. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
@@ -71,6 +80,35 @@
             android:name=".ContinuityForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Shares this phone's notifications with chosen devices. Only runs
+             once the user gives Continuity notification access in Android's
+             settings; only the system can bind it. -->
+        <service
+            android:name=".NotificationShareService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Acts on a computer's keyboard and mouse. Only runs once the user
+             turns it on in Android's accessibility settings; only the system
+             can bind it. -->
+        <service
+            android:name=".InputControlService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/input_control_service" />
+        </service>
 
         <!-- Lets the "Open" action on a file-received notification hand a
              content:// Uri to whatever viewer app the user has — sharing a

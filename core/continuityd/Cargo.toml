@@ -150,6 +150,9 @@ core-foundation = "0.10"
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.58", features = [
     "Media_Control",
+    # Toasts for other devices' notifications (phone_notifications/windows.rs).
+    "UI_Notifications",
+    "Data_Xml_Dom",
     "Foundation",
     "Storage_Streams",
     "Win32_Foundation",

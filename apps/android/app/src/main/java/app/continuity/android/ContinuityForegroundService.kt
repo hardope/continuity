@@ -3,9 +3,11 @@ package app.continuity.android
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -13,6 +15,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import uniffi.continuity_ffi.ContinuityEngine
 import uniffi.continuity_ffi.EventListener
@@ -54,6 +59,13 @@ class ContinuityForegroundService : Service() {
         // Staged copies of files sent earlier (see OutgoingFiles) — kept a
         // day in case a send was still waiting on the other side to accept.
         serviceScope.launch { OutgoingFiles.deleteStale(this@ContinuityForegroundService) }
+        InputSharing.load(this)
+        serviceScope.launch {
+            // Says so for as long as a computer can use this phone.
+            ContinuityStore.controlledBy.map { it.values.distinct() }.distinctUntilChanged().drop(1).collect { names ->
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID_STATUS, statusNotification(names))
+            }
+        }
         serviceScope.launch {
             try {
                 startEngine()
@@ -75,6 +87,12 @@ class ContinuityForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_ANSWER_INPUT -> intent.getStringExtra(EXTRA_PEER_ID)?.let {
+                InputSharing.answer(this, it, intent.getBooleanExtra(EXTRA_ALLOW, false))
+            }
+            ACTION_INPUT_OFF -> InputSharing.setEnabled(this, false)
+        }
         // Sticky: if Android kills this process under memory pressure,
         // restart it (without redelivering the last intent — there's
         // nothing engine-specific in it) so sync resumes automatically.
@@ -103,6 +121,13 @@ class ContinuityForegroundService : Service() {
 
         val listener = object : EventListener {
             override fun onEvent(event: FfiSyncEvent) {
+                if (event is FfiSyncEvent.RemoteControlRequested && InputSharing.isRefused(event.peerId)) {
+                    val engine = EngineHolder.engine
+                    if (engine != null) {
+                        engine.respondToRemoteControlRequest(event.peerId, false)
+                        return
+                    }
+                }
                 ContinuityStore.onEvent(event)
                 notifyForEvent(event)
             }
@@ -116,9 +141,11 @@ class ContinuityForegroundService : Service() {
             receivedDir.path,
             AndroidClipboardProvider(this),
             listener,
+            AndroidInputReceiver(applicationContext),
         )
 
         EngineHolder.engine = engine
+        InputSharing.announceIfReady()
         // The storage permission may have been granted while the engine
         // was starting (MainActivity asks for it at the same time this
         // runs), too late for `receivedDir` above but before there was an
@@ -154,6 +181,13 @@ class ContinuityForegroundService : Service() {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ),
         )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_REQUESTS,
+                getString(R.string.notification_channel_requests),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply { description = getString(R.string.notification_channel_requests_description) },
+        )
         // High importance, so a transfer starting or finishing pops up as a
         // heads-up notification — see TransferNotifications.
         manager.createNotificationChannel(
@@ -174,13 +208,60 @@ class ContinuityForegroundService : Service() {
         )
     }
 
-    private fun statusNotification(): Notification =
+    private fun statusNotification(controlledBy: List<String> = emptyList()): Notification =
         NotificationCompat.Builder(this, CHANNEL_STATUS)
             .setContentTitle(getString(R.string.foreground_notification_title))
-            .setContentText(getString(R.string.foreground_notification_text))
+            .setContentText(
+                if (controlledBy.isEmpty()) {
+                    getString(R.string.foreground_notification_text)
+                } else {
+                    "${controlledBy.joinToString { "'$it'" }} can use this phone with its keyboard and mouse"
+                },
+            )
             .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .apply {
+                if (controlledBy.isNotEmpty()) {
+                    val off = Intent(this@ContinuityForegroundService, ContinuityForegroundService::class.java).setAction(ACTION_INPUT_OFF)
+                    addAction(0, "Turn off", servicePendingIntent(0, off))
+                }
+            }
             .build()
+
+    private fun servicePendingIntent(requestCode: Int, intent: Intent): PendingIntent =
+        PendingIntent.getService(this, requestCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    /** A computer asks while the app most likely isn't open. The same
+     * question as the dialog in MainActivity; either one answers it. */
+    private fun notifyInputRequest(event: FfiSyncEvent.RemoteControlRequested) {
+        val (tag, id) = InputSharing.requestNotificationId(event.peerId)
+        fun answer(allow: Boolean): PendingIntent {
+            val intent = Intent(this, ContinuityForegroundService::class.java)
+                .setAction(ACTION_ANSWER_INPUT)
+                // The extras alone don't tell two pending intents apart.
+                .setData(Uri.fromParts("continuity-input", event.peerId, allow.toString()))
+                .putExtra(EXTRA_PEER_ID, event.peerId)
+                .putExtra(EXTRA_ALLOW, allow)
+            return servicePendingIntent(1, intent)
+        }
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val question = "'${event.peerName}' wants to use this phone with its keyboard and mouse. It could do anything here that you can, from now on without asking."
+        val notification = NotificationCompat.Builder(this, CHANNEL_REQUESTS)
+            .setContentTitle("Allow '${event.peerName}'?")
+            .setContentText(question)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(question))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(open)
+            // Not to be answered by whoever picks the locked phone up.
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .addAction(NotificationCompat.Action.Builder(0, "Don't allow", answer(false)).build())
+            .addAction(NotificationCompat.Action.Builder(0, "Allow", answer(true)).setAuthenticationRequired(true).build())
+            .build()
+        getSystemService(NotificationManager::class.java).notify(tag, id, notification)
+    }
 
     private fun notifyForEvent(event: FfiSyncEvent) {
         // Paired/Connected/Disconnected/ClipboardReceived are routine —
@@ -222,10 +303,8 @@ class ContinuityForegroundService : Service() {
             is FfiSyncEvent.RemoteControlDeclined -> "'${event.peerName}' declined the remote control request"
             is FfiSyncEvent.Paired,
             is FfiSyncEvent.Connected,
-            is FfiSyncEvent.Disconnected,
             is FfiSyncEvent.ClipboardReceived,
             is FfiSyncEvent.WasReset,
-            is FfiSyncEvent.WasRevoked,
             is FfiSyncEvent.PausedStateChanged,
             is FfiSyncEvent.Listening,
             is FfiSyncEvent.ClipboardBroadcast,
@@ -233,16 +312,9 @@ class ContinuityForegroundService : Service() {
             is FfiSyncEvent.NowPlayingChanged,
             is FfiSyncEvent.PeerDiscovered,
             is FfiSyncEvent.PeerActivity,
-            // Android is a remote-control *controller* only (see
-            // EngineHolder's `NoopRemoteControlHost` wiring) — an
-            // inbound `RemoteControlRequested` against this device is
-            // auto-declined by the engine before it's ever emitted, so
-            // this arm exists only for exhaustiveness. Session
-            // started/ended and frame delivery are all tied to the
-            // interactive, foreground `RemoteControlScreen` in
-            // MainActivity — nothing background-notification-worthy
-            // about them.
-            is FfiSyncEvent.RemoteControlRequested,
+            // Controlling a computer is tied to the interactive, foreground
+            // `RemoteControlScreen` in MainActivity; a computer that can use
+            // this phone is named in the status notification.
             is FfiSyncEvent.RemoteControlSessionStarted,
             is FfiSyncEvent.RemoteControlSessionEnded,
             is FfiSyncEvent.PointerReachedEdge,
@@ -253,7 +325,34 @@ class ContinuityForegroundService : Service() {
             is FfiSyncEvent.ScreenLockResult,
             is FfiSyncEvent.ScreenLockRequested,
             is FfiSyncEvent.UnlockPermissionChanged,
+            // Settings, shown on the Notifications screen. The other two are
+            // about other devices' notifications, which a phone doesn't show.
+            is FfiSyncEvent.NotificationSharingChanged,
+            is FfiSyncEvent.NotificationReceived,
+            is FfiSyncEvent.NotificationRemoved,
+            // Shown on the Keyboard and mouse screen; the other is for
+            // computers, which have a keyboard and mouse to share.
+            is FfiSyncEvent.RemoteControlAllowedChanged,
+            is FfiSyncEvent.InputSharingReady,
             -> return
+            is FfiSyncEvent.RemoteControlRequested -> {
+                notifyInputRequest(event)
+                return
+            }
+            // A question from a device that's gone has nobody to answer to.
+            is FfiSyncEvent.Disconnected -> {
+                InputSharing.withdrawRequest(this, event.peerId)
+                return
+            }
+            is FfiSyncEvent.WasRevoked -> {
+                InputSharing.withdrawRequest(this, event.peerId)
+                InputSharing.forget(this, event.peerId)
+                return
+            }
+            is FfiSyncEvent.NotificationDismissed -> {
+                NotificationShareService.dismiss(event.key)
+                return
+            }
         }
 
         val notification = NotificationCompat.Builder(this, CHANNEL_EVENTS)
@@ -310,6 +409,11 @@ class ContinuityForegroundService : Service() {
     companion object {
         private const val CHANNEL_STATUS = "continuity_status"
         private const val CHANNEL_EVENTS = "continuity_events"
+        private const val CHANNEL_REQUESTS = "continuity_requests"
+        private const val ACTION_ANSWER_INPUT = "app.continuity.android.ANSWER_INPUT"
+        private const val ACTION_INPUT_OFF = "app.continuity.android.INPUT_OFF"
+        private const val EXTRA_PEER_ID = "peer_id"
+        private const val EXTRA_ALLOW = "allow"
         private const val NOTIFICATION_ID_STATUS = 1
         private const val NOTIFICATION_ID_EVENT_BASE = 1000
     }

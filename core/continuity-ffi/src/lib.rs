@@ -3,7 +3,8 @@
 //! `continuity-daemon`'s engine, but talking to Kotlin/Swift instead of a
 //! native GUI toolkit.
 //!
-//! Two callback interfaces do the cross-language talking: `EventListener`
+//! Three callback interfaces do the cross-language talking: `InputReceiver`
+//! (a computer's keyboard and mouse, see `input.rs`), `EventListener`
 //! (Rust -> host language, for `SyncEvent`s) and `ClipboardProvider` (host
 //! language -> Rust, since Android/iOS clipboard access has to happen in
 //! Kotlin/Swift — there's no background-thread OS clipboard API to call
@@ -17,6 +18,9 @@ use continuity_proto::{
 };
 use std::path::PathBuf;
 use std::sync::Arc;
+
+mod input;
+pub use input::{FfiScreenSize, InputReceiver};
 
 uniffi::setup_scaffolding!();
 
@@ -199,6 +203,31 @@ impl From<CoreScreenLockOutcome> for FfiScreenLockOutcome {
     }
 }
 
+/// Mirrors `continuity_proto::NotificationInfo`.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct FfiNotificationInfo {
+    /// Identifies the notification on the device it's from
+    /// (`StatusBarNotification.key` on Android).
+    pub key: String,
+    pub app_id: String,
+    pub app_name: String,
+    pub title: Option<String>,
+    pub text: Option<String>,
+    pub silent: bool,
+}
+
+impl From<continuity_proto::NotificationInfo> for FfiNotificationInfo {
+    fn from(n: continuity_proto::NotificationInfo) -> Self {
+        Self { key: n.key, app_id: n.app_id, app_name: n.app_name, title: n.title, text: n.text, silent: n.silent }
+    }
+}
+
+impl From<FfiNotificationInfo> for continuity_proto::NotificationInfo {
+    fn from(n: FfiNotificationInfo) -> Self {
+        Self { key: n.key, app_id: n.app_id, app_name: n.app_name, title: n.title, text: n.text, silent: n.silent }
+    }
+}
+
 #[derive(uniffi::Enum, Debug, Clone)]
 pub enum FfiSyncEvent {
     Listening { port: u16 },
@@ -232,14 +261,32 @@ pub enum FfiSyncEvent {
     RemoteControlDeclined { peer_id: String, peer_name: String },
     /// `screen` is false for a keyboard-and-mouse sharing session, which a
     /// phone never has (it always asks for the screen).
-    RemoteControlSessionStarted { peer_id: String, peer_name: String, role: FfiRemoteControlRole, screen: bool },
+    RemoteControlSessionStarted { peer_id: String, peer_name: String, session_id: String, role: FfiRemoteControlRole, screen: bool },
     /// Keyboard-and-mouse sharing only (see `screen` above): never on a phone.
     PointerReachedEdge { peer_id: String, edge: String, position: f64 },
-    RemoteControlSessionEnded { peer_id: String, peer_name: String, reason: Option<String> },
+    RemoteControlSessionEnded { peer_id: String, peer_name: String, session_id: String, reason: Option<String> },
     ScreenFrameReceived { peer_id: String, frame: Vec<u8> },
     ScreenLockResult { peer_id: String, peer_name: String, action: FfiScreenLockAction, outcome: FfiScreenLockOutcome },
     ScreenLockRequested { peer_id: String, peer_name: String, action: FfiScreenLockAction, outcome: FfiScreenLockOutcome },
     UnlockPermissionChanged { peer_id: String, peer_name: String, allowed: bool },
+    /// A notification from a peer whose notifications are shown here — not
+    /// on a phone, which never turns that on.
+    NotificationReceived { peer_id: String, peer_name: String, notification: FfiNotificationInfo },
+    NotificationRemoved { peer_id: String, key: String },
+    /// A peer's user dismissed one of this device's notifications there:
+    /// dismiss it here as well.
+    NotificationDismissed { peer_id: String, key: String },
+    /// Notification sharing with one paired peer — for every one of them at
+    /// startup, connected or not, and on every change. `send`: this
+    /// device's go to it. `peer_shows`: whether it shows them, null until
+    /// it has said.
+    NotificationSharingChanged { peer_id: String, peer_name: String, send: bool, show: bool, peer_shows: Option<bool> },
+    /// Whether a paired computer may use this phone with its keyboard and
+    /// mouse without asking. For every paired device at startup, on every
+    /// `Connected`, and whenever it changes.
+    RemoteControlAllowedChanged { peer_id: String, peer_name: String, allowed: bool },
+    /// Only for a device that shares its keyboard and mouse: ignore it.
+    InputSharingReady { peer_id: String },
 }
 
 #[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,6 +315,16 @@ impl From<continuity_daemon::RemoteControlRole> for FfiRemoteControlRole {
         match role {
             continuity_daemon::RemoteControlRole::Controlling => FfiRemoteControlRole::Controlling,
             continuity_daemon::RemoteControlRole::Controlled => FfiRemoteControlRole::Controlled,
+        }
+    }
+}
+
+impl From<continuity_proto::MouseButton> for FfiMouseButton {
+    fn from(b: continuity_proto::MouseButton) -> Self {
+        match b {
+            continuity_proto::MouseButton::Left => FfiMouseButton::Left,
+            continuity_proto::MouseButton::Right => FfiMouseButton::Right,
+            continuity_proto::MouseButton::Middle => FfiMouseButton::Middle,
         }
     }
 }
@@ -360,8 +417,8 @@ impl From<continuity_daemon::SyncEvent> for FfiSyncEvent {
             E::RevokedByPeer { peer_id, peer_name } => FfiSyncEvent::RevokedByPeer { peer_id, peer_name },
             E::RemoteControlRequested { peer_id, peer_name, .. } => FfiSyncEvent::RemoteControlRequested { peer_id, peer_name },
             E::RemoteControlDeclined { peer_id, peer_name } => FfiSyncEvent::RemoteControlDeclined { peer_id, peer_name },
-            E::RemoteControlSessionStarted { peer_id, peer_name, role, screen, .. } => {
-                FfiSyncEvent::RemoteControlSessionStarted { peer_id, peer_name, role: role.into(), screen }
+            E::RemoteControlSessionStarted { peer_id, peer_name, session_id, role, screen, .. } => {
+                FfiSyncEvent::RemoteControlSessionStarted { peer_id, peer_name, session_id, role: role.into(), screen }
             }
             E::PointerReachedEdge { peer_id, edge, position } => {
                 let edge = match edge {
@@ -372,8 +429,8 @@ impl From<continuity_daemon::SyncEvent> for FfiSyncEvent {
                 };
                 FfiSyncEvent::PointerReachedEdge { peer_id, edge: edge.to_string(), position }
             }
-            E::RemoteControlSessionEnded { peer_id, peer_name, reason, .. } => {
-                FfiSyncEvent::RemoteControlSessionEnded { peer_id, peer_name, reason }
+            E::RemoteControlSessionEnded { peer_id, peer_name, session_id, reason } => {
+                FfiSyncEvent::RemoteControlSessionEnded { peer_id, peer_name, session_id, reason }
             }
             E::ScreenFrameReceived { peer_id, frame, .. } => FfiSyncEvent::ScreenFrameReceived { peer_id, frame },
             E::ScreenLockResult { peer_id, peer_name, action, outcome } => {
@@ -385,6 +442,18 @@ impl From<continuity_daemon::SyncEvent> for FfiSyncEvent {
             E::UnlockPermissionChanged { peer_id, peer_name, allowed } => {
                 FfiSyncEvent::UnlockPermissionChanged { peer_id, peer_name, allowed }
             }
+            E::NotificationReceived { peer_id, peer_name, notification } => {
+                FfiSyncEvent::NotificationReceived { peer_id, peer_name, notification: notification.into() }
+            }
+            E::NotificationRemoved { peer_id, key } => FfiSyncEvent::NotificationRemoved { peer_id, key },
+            E::NotificationDismissed { peer_id, key } => FfiSyncEvent::NotificationDismissed { peer_id, key },
+            E::NotificationSharingChanged { peer_id, peer_name, send, show, peer_shows } => {
+                FfiSyncEvent::NotificationSharingChanged { peer_id, peer_name, send, show, peer_shows }
+            }
+            E::RemoteControlAllowedChanged { peer_id, peer_name, allowed } => {
+                FfiSyncEvent::RemoteControlAllowedChanged { peer_id, peer_name, allowed }
+            }
+            E::InputSharingReady { peer_id } => FfiSyncEvent::InputSharingReady { peer_id },
         }
     }
 }
@@ -437,7 +506,9 @@ impl ContinuityEngine {
     /// in Android Keystore-backed storage or the real iOS Keychain (create
     /// one on first run with `generate_identity_der()`), and `data_dir` is
     /// the app's own sandboxed storage directory (`Context.filesDir` /
-    /// `FileManager` application support URL).
+    /// `FileManager` application support URL). With `input`, computers can
+    /// use this phone with their keyboard and mouse; `None` (iOS) declines
+    /// them.
     #[uniffi::constructor]
     pub fn start(
         identity_der: Vec<u8>,
@@ -447,6 +518,7 @@ impl ContinuityEngine {
         received_files_dir: String,
         clipboard: Arc<dyn ClipboardProvider>,
         listener: Arc<dyn EventListener>,
+        input: Option<Arc<dyn InputReceiver>>,
     ) -> Result<Arc<Self>, FfiError> {
         let runtime = tokio::runtime::Runtime::new()
             .map_err(|e| FfiError::Internal(format!("couldn't start tokio runtime: {e}")))?;
@@ -468,16 +540,12 @@ impl ContinuityEngine {
                     // ContinuityEngine::send_media_command below), it
                     // doesn't need to act on receiving one.
                     media: Arc::new(continuity_daemon::NoopMediaController),
-                    // Android/iOS are remote-control *controllers* only
-                    // (see `ContinuityEngine::request_remote_control`
-                    // etc. below) — never a controllable target. Wiring
-                    // in `NoopRemoteControlHost` here means an inbound
-                    // `RemoteControlRequest` against a phone gets
-                    // auto-declined by the engine itself, not just hidden
-                    // behind a missing UI button; there's no code path
-                    // that could accidentally expose a phone's screen or
-                    // inject input into it.
-                    remote_control: Arc::new(continuity_daemon::NoopRemoteControlHost),
+                    // A phone's screen is never shown to anyone: the engine
+                    // itself declines a request for it, with either host.
+                    remote_control: match input {
+                        Some(receiver) => Arc::new(input::InputBridge::new(receiver)),
+                        None => Arc::new(continuity_daemon::NoopRemoteControlHost),
+                    },
                     // Same reasoning as `remote_control` above: a phone
                     // asks a desktop to lock/unlock, never the other way
                     // around, so an inbound request here is answered
@@ -602,8 +670,7 @@ impl ContinuityEngine {
 
     /// Asks a connected, trusted peer for permission to control its
     /// keyboard, mouse, and screen. Only meaningful against a desktop
-    /// peer (macOS/Windows) — Android/iOS peers always auto-decline
-    /// (see `NoopRemoteControlHost` above). Emits
+    /// peer — a phone doesn't show its screen and always declines. Emits
     /// `FfiSyncEvent::RemoteControlDeclined` if refused,
     /// `FfiSyncEvent::RemoteControlSessionStarted` once accepted, after
     /// which `FfiSyncEvent::ScreenFrameReceived` starts arriving and
@@ -615,12 +682,9 @@ impl ContinuityEngine {
     }
 
     /// Answers an inbound `FfiSyncEvent::RemoteControlRequested` from
-    /// `peer_id` — call this from whatever UI showed the user that
-    /// request. Only relevant if this device itself has a real
-    /// `RemoteControlHost` wired in, which today means never on
-    /// Android/iOS (see `NoopRemoteControlHost` above) — exposed anyway
-    /// for symmetry and because a shared UniFFI surface shouldn't assume
-    /// which side of a session any given build is on.
+    /// `peer_id`: a computer that would like to use this phone with its
+    /// keyboard and mouse. Yes is remembered; see
+    /// `set_remote_control_allowed`.
     pub fn respond_to_remote_control_request(&self, peer_id: String, accept: bool) {
         let _ = self.commands.send(EngineCommand::RespondToRemoteControlRequest { peer_crypto_id: peer_id, accept });
     }
@@ -642,6 +706,21 @@ impl ContinuityEngine {
         let _ = self.commands.send(EngineCommand::EndRemoteControlSession { peer_crypto_id: peer_id });
     }
 
+    /// Whether `peer_id` may use this phone with its keyboard and mouse
+    /// without asking. Turning it off doesn't end a session already going
+    /// (`end_remote_control_session` does). Confirmed by
+    /// `FfiSyncEvent::RemoteControlAllowedChanged`.
+    pub fn set_remote_control_allowed(&self, peer_id: String, allowed: bool) {
+        let _ = self.commands.send(EngineCommand::SetRemoteControlAllowed { peer_crypto_id: peer_id, allowed });
+    }
+
+    /// This phone would now take a keyboard and mouse when it wouldn't
+    /// before, so a computer that has it placed can ask again right away:
+    /// tells `peer_id`, or every connected computer when it's `None`.
+    pub fn announce_input_sharing_ready(&self, peer_id: Option<String>) {
+        let _ = self.commands.send(EngineCommand::AnnounceInputSharingReady { peer_crypto_id: peer_id });
+    }
+
     /// Asks `peer_id` to lock or unlock its screen; the answer arrives as
     /// `FfiSyncEvent::ScreenLockResult`. Only call this for a peer whose
     /// `FfiDeviceInfo.protocol_version` is 2 or higher — an older peer
@@ -656,6 +735,27 @@ impl ContinuityEngine {
     /// here today.
     pub fn set_unlock_allowed(&self, peer_id: String, allowed: bool) {
         let _ = self.commands.send(EngineCommand::SetUnlockAllowed { peer_crypto_id: peer_id, allowed });
+    }
+
+    /// Shares one of this device's notifications with every connected peer
+    /// that's allowed to have them (`set_send_notifications`) and shows
+    /// them. Leave out beforehand whatever the user doesn't share. Called
+    /// again with the same `key` when it changes; an identical one isn't
+    /// sent twice.
+    pub fn share_notification(&self, notification: FfiNotificationInfo) {
+        let _ = self.commands.send(EngineCommand::ShareNotification { notification: notification.into() });
+    }
+
+    /// That notification is gone from this device. Fine to call for every
+    /// one that goes: keys never shared are ignored.
+    pub fn notification_gone(&self, key: String) {
+        let _ = self.commands.send(EngineCommand::NotificationGone { key });
+    }
+
+    /// Whether this device's notifications are sent to `peer_id`. Confirmed
+    /// by `FfiSyncEvent::NotificationSharingChanged`.
+    pub fn set_send_notifications(&self, peer_id: String, send: bool) {
+        let _ = self.commands.send(EngineCommand::SetSendNotifications { peer_crypto_id: peer_id, send });
     }
 
     /// Puts `text` on one peer's clipboard — for sharing a link or a
