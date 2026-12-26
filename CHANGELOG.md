@@ -2,7 +2,7 @@
 
 All notable user-facing changes to Continuity are documented here.
 
-## [Unreleased]
+## [0.1.11-beta.1] - 2026-12-27
 
 ### Added
 

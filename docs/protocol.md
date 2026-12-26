@@ -349,7 +349,7 @@ One keyboard and mouse driving two computers side by side, with no picture of th
 - **Keyboard.** `KEY_CODES` has a column of `KeyEvent.KEYCODE_*`; from a Mac, Command arrives as Control. `KeyboardInjector` types into the focused field through the accessibility input method on Android 13+. Before that it sets the field's whole text, so terminals and other unusual fields don't work, and password fields are refused, since they read as dots. Keys arrive by position and are typed as on a US keyboard, whatever layout the computer uses. Esc is Back, Alt+Tab recent apps, and the Windows/Super key (Control on a Mac) with H, N, L or Backspace is Home, notifications, lock and Back. That key alone does nothing, because Control twice is the escape chord.
 - **Limits, on purpose.** While the phone is locked only pointer moves count, so the cursor can still get back: a paired computer is no way past the lock screen. The service subscribes to no accessibility events. It reads the window under the pointer when scrolling starts, and before Android 13 the focused field when typing.
 
-Unit-tested: the bridge's pointer and edges, the key codes, and the engine's side with two engines (`a_phone_takes_input_once_turned_on_but_never_shows_its_screen`). The Android code has only been type-checked (see Known gaps).
+Unit-tested: the bridge's pointer and edges, the key codes, and the engine's side with two engines (`a_phone_takes_input_once_turned_on_but_never_shows_its_screen`). The Android code is compile-checked only (see Known gaps).
 
 ### Lite builds
 
@@ -429,7 +429,7 @@ Checked on macOS 27 with a throwaway ad-hoc-signed bundle running this module: t
 
 ## Known gaps (tracked, not bugs)
 
-- Using an Android phone with a computer's keyboard and mouse has never run on a phone. The Kotlin was type-checked without the Android SDK, so no APK has been built with it. Most likely to need work: how smooth a drag made of continued strokes feels, scrolling speed, the pointer lining up with where it taps on phones with a cutout, and typing into apps that draw their own text fields.
+- Using an Android phone with a computer's keyboard and mouse has never run on a phone. CI builds the APK, and nothing beyond that has been checked. Most likely to need work: how smooth a drag made of continued strokes feels, scrolling speed, the pointer lining up with where it taps on phones with a cutout, and typing into apps that draw their own text fields.
 - Notification sharing is unverified on real devices. The engine's half has an integration test (`tests/notifications.rs`), and the Linux backend ran against a mock notification server. The Windows and macOS backends and the Android listener and screen are compile-checked only. In particular: whether Windows reports a dismissal made in the notification center (rather than on the banner), and whether GNOME reports a click on a notification as a dismissal.
 - Desktop keychain persistence has all three backends enabled (macOS/Windows/Linux — see Identity above), but only macOS's has been confirmed against real persistence; Windows/Linux are compile-checked in CI only, same confidence level as the rest of those platforms' unverified pieces.
 - File transfer auto-accepts from any trusted peer with no per-transfer prompt — reasonable given only paired devices can reach it, but a future version could add an explicit accept/reject step like the pairing flow has.
