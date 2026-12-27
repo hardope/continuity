@@ -84,7 +84,6 @@ arboard = "3"
 # frames; on Windows it doubles as the *encoder* for this device's own
 # outgoing capture (see remote_control_windows.rs) — one dependency
 # either way, not two.
-softbuffer = { version = "0.4", optional = true }
 image = { version = "0.25", default-features = false, features = ["jpeg"], optional = true }
 
 # Not listed unconditionally: rfd's `gtk3` and `xdg-portal` features are
@@ -107,6 +106,8 @@ zbus = { version = "4", features = ["p2p", "bus-impl"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 rfd = "0.15"
+# Not on Linux: GTK draws the viewer there (src/remote_viewer/canvas_linux.rs).
+softbuffer = { version = "0.4", optional = true }
 
 # Global media-key injection and now-playing metadata reads (see
 # src/media_mac.rs) — posting a synthetic NSEventTypeSystemDefined event and

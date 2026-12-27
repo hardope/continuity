@@ -2,6 +2,15 @@
 
 All notable user-facing changes to Continuity are documented here.
 
+## [0.1.11-beta.2] - 2026-12-27
+
+### Fixed
+
+- **The keyboard works when sharing from a Windows PC.** The mouse crossed over to the other computer or phone, but nothing typed ever did.
+- **Seeing and controlling a Linux computer's screen works again.** Every attempt ended at once, because the desktop kept restoring an old approval that had no screen in it. It now asks again: pick a screen in its dialog, then Share.
+- **Controlling another computer from Linux no longer ends after five seconds.** The window with the other screen in it opened, stayed empty and closed.
+- **On a Mac, updating Continuity while its window is open no longer breaks the window.** It kept running the old version, without what was new, and Send Files… did nothing. The window now reopens itself as the new version.
+
 ## [0.1.11-beta.1] - 2026-12-27
 
 ### Added

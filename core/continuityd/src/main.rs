@@ -190,6 +190,14 @@ fn main() -> anyhow::Result<()> {
     }
 
     let event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
+    // tao registers this process for raw keyboard and mouse input, for
+    // `DeviceEvent`s nothing here uses. **Real bug fixed here**: Windows
+    // doesn't call a low-level keyboard hook that belongs to a process
+    // registered for raw keyboard input, so keyboard-and-mouse sharing from
+    // Windows (input_share/windows.rs) sent the mouse but never a key.
+    // `Always` takes the registration back.
+    #[cfg(target_os = "windows")]
+    event_loop.set_device_event_filter(tao::event_loop::DeviceEventFilter::Always);
     let proxy = event_loop.create_proxy();
     // A computer sharing its keyboard and mouse with this one has the
     // pointer measured against the desktop as GDK reports it, which only
@@ -391,7 +399,8 @@ fn main() -> anyhow::Result<()> {
                 *viewer.borrow_mut() = None;
             }
         }
-        #[cfg(feature = "remote-control")]
+        // On Linux GTK draws the viewer itself (remote_viewer/canvas_linux.rs).
+        #[cfg(all(feature = "remote-control", not(target_os = "linux")))]
         if let tao::event::Event::RedrawRequested(window_id) = &event {
             if let Some(v) = viewer.borrow_mut().as_mut() {
                 if v.window_id() == *window_id {

@@ -6,7 +6,7 @@
 //! `remote_control_linux.rs`, which are the OS-specific *controlled*-side
 //! capture/injection code.
 //!
-//! Rendering is plain `softbuffer` (a CPU pixel buffer blitted straight
+//! Rendering is, but on Linux (see `canvas_linux.rs`), plain `softbuffer` (a CPU pixel buffer blitted straight
 //! into the window, no GPU API setup) rather than anything wgpu-based —
 //! this is a JPEG decoded and redrawn a handful of times a second, nowhere
 //! near demanding enough to justify a real graphics pipeline.
@@ -48,8 +48,12 @@
 //! this environment to actually open a real window, receive a real frame,
 //! and click on it.
 
+#[cfg(target_os = "linux")]
+mod canvas_linux;
+
 use continuity_daemon::EngineCommand;
 use continuity_proto::{InputEventKind, MouseButton as ProtoMouseButton, Platform};
+#[cfg(not(target_os = "linux"))]
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
@@ -82,7 +86,12 @@ pub struct ViewerPeer<'a> {
 
 pub struct RemoteViewer {
     window: Rc<Window>,
+    #[cfg(not(target_os = "linux"))]
     surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    /// Draws the picture, and keeps the frame and where it's placed, which
+    /// are the fields below elsewhere.
+    #[cfg(target_os = "linux")]
+    canvas: canvas_linux::Canvas,
     /// The peer and the session this window is for.
     session: SessionKey,
     commands: UnboundedSender<EngineCommand>,
@@ -99,6 +108,7 @@ pub struct RemoteViewer {
     /// The most recent decoded frame, already sized for the window by the
     /// decoder thread — `None` until the first one arrives, so `redraw`
     /// has something to show a placeholder for instead of drawing garbage.
+    #[cfg(not(target_os = "linux"))]
     frame: Option<ReadyFrame>,
     /// Where `frame` was last actually drawn within the window
     /// (letterboxed to preserve aspect ratio) — `handle_window_event`
@@ -106,6 +116,7 @@ pub struct RemoteViewer {
     /// normalized position *on the frame*, not the whole window. Always
     /// the rect of what's really on screen, even mid-resize when the frame
     /// on screen was sized for the window's previous size.
+    #[cfg(not(target_os = "linux"))]
     placement: Option<Placement>,
     /// The pointer's latest position over the window, so a click can first
     /// send the exact position the throttle may have skipped.
@@ -125,10 +136,13 @@ pub struct RemoteViewer {
     /// (`clutter_sprite_invalidate_cursor`, confirmed via the saved
     /// apport crash report's backtrace) that took down the whole
     /// desktop session.
+    #[cfg(not(target_os = "linux"))]
     redraw_pending: bool,
     /// Whether `redraw` has ever successfully reached `buffer.present()`
     /// — becomes the basis for `is_stuck`'s watchdog below.
+    #[cfg(not(target_os = "linux"))]
     rendered_once: bool,
+    #[cfg(not(target_os = "linux"))]
     opened_at: Instant,
     /// Declared last so it's dropped last: its `Drop` stops the decoder
     /// thread after `RemoteViewer`'s own `Drop` has released held input.
@@ -150,6 +164,7 @@ const MOVE_THROTTLE: Duration = Duration::from_millis(8);
 /// give up and end the session cleanly than leave a permanently-blank,
 /// still-input-receiving window open indefinitely, which is the state
 /// that preceded a real GNOME Shell crash during testing.
+#[cfg(not(target_os = "linux"))]
 const RENDER_WATCHDOG: Duration = Duration::from_secs(5);
 
 /// 0x00RRGGBB per softbuffer's pixel format — a dark neutral fill so the
@@ -185,12 +200,21 @@ impl RemoteViewer {
         activate_for_keyboard(&window);
         window.set_focus();
         let window_id = window.id();
-        let context = softbuffer::Context::new(window.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
-        let surface = softbuffer::Surface::new(&context, window.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
+        #[cfg(not(target_os = "linux"))]
+        let surface = {
+            let context = softbuffer::Context::new(window.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
+            softbuffer::Surface::new(&context, window.clone()).map_err(|e| anyhow::anyhow!("{e}"))?
+        };
 
         let size = window.inner_size();
         let inbox = Arc::new(FrameInbox::new((size.width, size.height)));
         let output = Arc::new(FrameOutput::default());
+        #[cfg(target_os = "linux")]
+        let canvas = {
+            use tao::platform::unix::WindowExtUnix;
+            let container = window.default_vbox().ok_or_else(|| anyhow::anyhow!("the window has nowhere to draw"))?;
+            canvas_linux::Canvas::new(container, inbox.clone())
+        };
         {
             let (inbox, output) = (inbox.clone(), output.clone());
             std::thread::Builder::new()
@@ -200,11 +224,14 @@ impl RemoteViewer {
         }
         router.attach(SessionKey::new(peer.id, peer.session_id), inbox.clone());
         let pipeline = Pipeline { router: router.clone(), inbox, output };
-        tracing::debug!("RemoteViewer::open: window {window_id:?}, softbuffer surface and decoder created for peer '{}'", peer.name);
+        tracing::debug!("RemoteViewer::open: window {window_id:?} and decoder created for peer '{}'", peer.name);
 
         Ok(Self {
             window,
+            #[cfg(not(target_os = "linux"))]
             surface,
+            #[cfg(target_os = "linux")]
+            canvas,
             session: SessionKey::new(peer.id, peer.session_id),
             commands,
             keyboard: KeyboardForwarder::new(KeyTranslator::new(cfg!(target_os = "macos"), peer.platform)),
@@ -213,13 +240,18 @@ impl RemoteViewer {
             #[cfg(target_os = "macos")]
             caps_lock: CapsLockWatch::focused(caps_lock_on()),
             held_buttons: Vec::new(),
+            #[cfg(not(target_os = "linux"))]
             frame: None,
+            #[cfg(not(target_os = "linux"))]
             placement: None,
             cursor: None,
             last_move_sent: Instant::now() - MOVE_THROTTLE,
             last_sent_position: None,
+            #[cfg(not(target_os = "linux"))]
             redraw_pending: false,
+            #[cfg(not(target_os = "linux"))]
             rendered_once: false,
+            #[cfg(not(target_os = "linux"))]
             opened_at: Instant::now(),
             pipeline,
         })
@@ -244,8 +276,15 @@ impl RemoteViewer {
     /// successfully painting a frame — the caller should treat this as
     /// a fatal viewer failure and tear the session down rather than
     /// leave the window open. See `RENDER_WATCHDOG`'s doc comment.
+    #[cfg(not(target_os = "linux"))]
     pub fn is_stuck(&self) -> bool {
         !self.rendered_once && self.opened_at.elapsed() > RENDER_WATCHDOG
+    }
+
+    /// Never on Linux, where not being drawn is normal (canvas_linux.rs).
+    #[cfg(target_os = "linux")]
+    pub fn is_stuck(&self) -> bool {
+        false
     }
 
     /// Whether at least one real frame has been painted yet — the caller
@@ -258,7 +297,21 @@ impl RemoteViewer {
     /// permanently blank window would sit open forever instead of the
     /// watchdog ever catching it.
     pub fn is_rendered(&self) -> bool {
-        self.rendered_once
+        #[cfg(not(target_os = "linux"))]
+        return self.rendered_once;
+        // No watchdog to keep waking up for.
+        #[cfg(target_os = "linux")]
+        true
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn placement(&self) -> Option<Placement> {
+        self.placement
+    }
+
+    #[cfg(target_os = "linux")]
+    fn placement(&self) -> Option<Placement> {
+        self.canvas.placement()
     }
 
     /// The decoder thread's wake-up (`AppEvent::ViewerFrameReady`): picks
@@ -267,13 +320,19 @@ impl RemoteViewer {
     /// (`RedrawRequested`), not synchronously here.
     pub fn show_ready_frame(&mut self) {
         if let Some(frame) = self.pipeline.output.take() {
-            self.frame = Some(frame);
-            self.request_redraw();
+            #[cfg(target_os = "linux")]
+            self.canvas.show(frame);
+            #[cfg(not(target_os = "linux"))]
+            {
+                self.frame = Some(frame);
+                self.request_redraw();
+            }
         }
     }
 
     /// Only requests a redraw if one isn't already pending (see
     /// `redraw_pending`'s doc comment).
+    #[cfg(not(target_os = "linux"))]
     fn request_redraw(&mut self) {
         if !self.redraw_pending {
             self.redraw_pending = true;
@@ -286,6 +345,7 @@ impl RemoteViewer {
     /// nothing more. No-ops gracefully if the window is momentarily
     /// zero-sized (e.g. mid-resize) rather than erroring — `softbuffer`
     /// can't resize to zero either way.
+    #[cfg(not(target_os = "linux"))]
     pub fn redraw(&mut self) {
         self.redraw_pending = false;
         let size = self.window.inner_size();
@@ -343,6 +403,10 @@ impl RemoteViewer {
                 let _ = self.commands.send(EngineCommand::EndRemoteControlSession { peer_crypto_id: self.session.peer_id.clone() });
                 return ViewerAction::Closed;
             }
+            // GTK sizes the drawing area, and draws it again, by itself.
+            #[cfg(target_os = "linux")]
+            WindowEvent::Resized(_) => {}
+            #[cfg(not(target_os = "linux"))]
             WindowEvent::Resized(size) => {
                 self.pipeline.inbox.set_target((size.width, size.height));
                 // Re-centers the frame already on screen right away; the
@@ -350,9 +414,12 @@ impl RemoteViewer {
                 self.request_redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = Some(*position);
+                let position = *position;
+                #[cfg(target_os = "linux")]
+                let position = self.canvas.pointer().map_or(position, |(x, y)| PhysicalPosition::new(x, y));
+                self.cursor = Some(position);
                 if self.last_move_sent.elapsed() >= MOVE_THROTTLE {
-                    self.send_position(*position);
+                    self.send_position(position);
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -440,7 +507,7 @@ impl RemoteViewer {
     fn handle_mouse_button(&mut self, button: ProtoMouseButton, state: ElementState) {
         match state {
             ElementState::Pressed => {
-                let on_frame = match (self.cursor, self.placement) {
+                let on_frame = match (self.cursor, self.placement()) {
                     (Some(cursor), Some(placement)) => placement.contains(cursor.x, cursor.y),
                     _ => false,
                 };
@@ -468,14 +535,14 @@ impl RemoteViewer {
     /// throttle interval's worth of motion short of where it was clicked.
     fn flush_position(&mut self) {
         let Some(cursor) = self.cursor else { return };
-        let target = self.placement.and_then(|p| p.normalize(cursor.x, cursor.y));
+        let target = self.placement().and_then(|p| p.normalize(cursor.x, cursor.y));
         if target.is_some() && target != self.last_sent_position {
             self.send_position(cursor);
         }
     }
 
     fn send_position(&mut self, position: PhysicalPosition<f64>) {
-        if let Some((x, y)) = self.placement.and_then(|p| p.normalize(position.x, position.y)) {
+        if let Some((x, y)) = self.placement().and_then(|p| p.normalize(position.x, position.y)) {
             self.send(InputEventKind::MouseMove { x, y });
             self.last_move_sent = Instant::now();
             self.last_sent_position = Some((x, y));
@@ -877,6 +944,7 @@ impl Placement {
     }
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
 /// Fills a `window`-sized 0RGB buffer: the background, then `frame` copied
 /// in row by row at its placement, cropped to the window.
 fn paint(buffer: &mut [u32], window: (u32, u32), frame: Option<(&ReadyFrame, Placement)>) {

@@ -30,6 +30,11 @@ const NODE_ID: u32 = 57;
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum StartBehavior {
     Approve,
+    /// Approves, but a session restored from a token has no stream in it —
+    /// what GNOME does with an input-only approval.
+    RestoreWithoutScreen,
+    /// Approves without a stream, dialog or not.
+    ApproveWithoutScreen,
     Decline,
     Never,
 }
@@ -42,6 +47,7 @@ struct Record {
     input: Vec<String>,
     sessions: HashSet<String>,
     persistent_sessions: HashSet<String>,
+    restored_sessions: HashSet<String>,
 }
 
 #[derive(Clone)]
@@ -93,7 +99,7 @@ async fn respond(conn: &Connection, path: &str, code: u32, results: HashMap<&str
 
 /// Answers a moment after the method call has returned, like a person
 /// clicking the dialog.
-fn respond_later(conn: &Connection, path: String, code: u32, approve: bool, restore_token: Option<&'static str>) {
+fn respond_later(conn: &Connection, path: String, code: u32, approve: bool, screen: bool, restore_token: Option<&'static str>) {
     let conn = conn.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));
@@ -105,7 +111,9 @@ fn respond_later(conn: &Connection, path: String, code: u32, approve: bool, rest
                 props.insert("position", Value::from((0i32, 0i32)));
                 props.insert("source_type", Value::from(1u32));
                 results.insert("devices", Value::from(3u32));
-                results.insert("streams", Value::from(vec![(NODE_ID, props)]));
+                if screen {
+                    results.insert("streams", Value::from(vec![(NODE_ID, props)]));
+                }
                 if let Some(token) = restore_token {
                     results.insert("restore_token", Value::from(token));
                 }
@@ -155,6 +163,9 @@ impl MockRemoteDesktop {
             }
             self.0.record.lock().unwrap().persistent_sessions.insert(session.to_string());
         }
+        if options.contains_key("restore_token") {
+            self.0.record.lock().unwrap().restored_sessions.insert(session.to_string());
+        }
         let request = request_path(&options);
         respond(conn, &request, 0, HashMap::new()).await;
         Ok(OwnedObjectPath::try_from(request).unwrap())
@@ -173,9 +184,13 @@ impl MockRemoteDesktop {
         let request = request_path(&options);
         server.at(request.as_str(), MockRequest { path: request.clone(), record: self.0.record.clone() }).await?;
         let persistent = self.0.record.lock().unwrap().persistent_sessions.contains(session.as_str());
+        let restored = self.0.record.lock().unwrap().restored_sessions.contains(session.as_str());
+        let token = persistent.then_some("next-token");
         match self.0.start {
-            StartBehavior::Approve => respond_later(conn, request.clone(), 0, true, persistent.then_some("next-token")),
-            StartBehavior::Decline => respond_later(conn, request.clone(), 1, false, None),
+            StartBehavior::Approve => respond_later(conn, request.clone(), 0, true, true, token),
+            StartBehavior::RestoreWithoutScreen => respond_later(conn, request.clone(), 0, true, !restored, token),
+            StartBehavior::ApproveWithoutScreen => respond_later(conn, request.clone(), 0, true, false, token),
+            StartBehavior::Decline => respond_later(conn, request.clone(), 1, false, false, None),
             StartBehavior::Never => {}
         }
         Ok(OwnedObjectPath::try_from(request).unwrap())
@@ -463,6 +478,31 @@ async fn a_portal_that_refuses_persistence_still_gets_a_session() {
     let record = shared.record.lock().unwrap();
     assert!(!record.calls[3].1.contains_key("persist_mode"));
     assert_eq!(record.closed_sessions.len(), 1, "the refused session is closed");
+}
+
+#[tokio::test]
+async fn a_stored_approval_without_a_screen_is_asked_for_again() {
+    let (client, _server, shared) = start_mock(StartBehavior::RestoreWithoutScreen, false, true).await;
+    let (_stop_tx, stop) = watch::channel(false);
+    let negotiated = negotiate_on(client, Some("input-only-token"), &stop, Duration::from_secs(5)).await.expect("negotiates");
+    assert_eq!(negotiated.session.node_id, NODE_ID);
+    assert_eq!(negotiated.restore_token.as_deref(), Some("next-token"), "replaces the stored one");
+    let once = ["CreateSession", "SelectDevices", "SelectSources", "Start"];
+    assert_eq!(methods(&shared), [once, once].concat());
+    let record = shared.record.lock().unwrap();
+    assert!(record.calls[1].1.contains_key("restore_token"));
+    assert!(!record.calls[5].1.contains_key("restore_token"));
+    assert!(record.calls[5].1.contains_key("persist_mode"));
+    assert_eq!(record.closed_sessions.len(), 1, "the one without a screen is closed");
+}
+
+#[tokio::test]
+async fn approving_without_picking_a_screen_is_only_asked_once() {
+    let (client, _server, shared) = start_mock(StartBehavior::ApproveWithoutScreen, false, true).await;
+    let (_stop_tx, stop) = watch::channel(false);
+    let error = negotiate_on(client, None, &stop, Duration::from_secs(5)).await.err().expect("no screen");
+    assert_eq!(error.kind, ErrorKind::NoScreen);
+    assert_eq!(methods(&shared), ["CreateSession", "SelectDevices", "SelectSources", "Start"]);
 }
 
 #[tokio::test]

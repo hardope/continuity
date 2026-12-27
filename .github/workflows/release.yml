@@ -77,6 +77,10 @@ jobs:
         # conversion — code nothing else ever runs short of a real desktop.
         run: cargo test --workspace --lib --bins
 
+      - name: Remote-control viewer in a window
+        # GTK draws the viewer's picture, which only a display can show.
+        run: xvfb-run -a cargo test -p continuityd --bins -- --ignored --exact remote_viewer::canvas_linux::tests::gtk_draws_the_picture_in_a_window
+
   test-macos:
     name: Test (macOS)
     runs-on: macos-latest

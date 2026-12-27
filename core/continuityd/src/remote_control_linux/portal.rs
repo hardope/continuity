@@ -73,6 +73,8 @@ pub enum ErrorKind {
     TimedOut,
     /// The session was ended from the controlling side before setup finished.
     Cancelled,
+    /// The session was approved, but with no screen in it.
+    NoScreen,
     /// Anything else the portal reported.
     Failed,
 }
@@ -205,6 +207,17 @@ pub async fn negotiate_with(
             tracing::info!("portal rejected a persistent session ({e}); retrying without persistence");
             start_session(&connection, false, None, embedded_cursor, screen, stop, approval_timeout).await
         }
+        // **Real bug fixed here**: a stored approval can hold no screen.
+        // Until 0.1.10-beta.1 keyboard-and-mouse sharing kept its input-only
+        // approval in the same file as this one, and GNOME also restores
+        // nothing for a monitor that's no longer there. It restores either
+        // without showing its dialog, so every attempt ended at once, with
+        // no way to pick a screen. Asked again without it, the desktop shows
+        // the dialog, and what's approved there replaces the stored one.
+        Err(e) if restore_token.is_some() && e.kind == ErrorKind::NoScreen => {
+            tracing::info!("the stored approval has no screen in it; asking again");
+            start_session(&connection, persist, None, embedded_cursor, screen, stop, approval_timeout).await
+        }
         other => other,
     }
 }
@@ -305,7 +318,9 @@ async fn configure_and_start(
         .unwrap_or_default()
         .into_iter()
         .next()
-        .ok_or_else(|| PortalError::new(ErrorKind::Failed, "Start", "the desktop approved the session but didn't share a screen"))?;
+        // GNOME's dialog can be accepted with only its "Allow Remote
+        // Interaction" switch on and no screen picked.
+        .ok_or_else(|| PortalError::new(ErrorKind::NoScreen, "Start", "no screen was picked in the dialog on that computer (choose one there, then Share)"))?;
 
     let options: HashMap<&str, Value> = HashMap::new();
     let reply = connection

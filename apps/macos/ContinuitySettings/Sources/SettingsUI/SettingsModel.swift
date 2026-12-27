@@ -35,10 +35,24 @@ public final class SettingsModel: ObservableObject {
     private let client: ControlClient?
     private var watcher: LineConnection?
     private var retry: Task<Void, Never>?
+    private let appUpdate = AppUpdate()
+    private var relaunching = false
 
     public init(profile: String) {
         client = ControlClient(profile: profile)
         startWatching()
+        // Open Continuity either brings this window forward or, once it's
+        // been updated, may open the new version's beside it.
+        let check: @Sendable (Notification) -> Void = { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.connection == .connected, let status = self.status else { return }
+                self.relaunchIfUpdated(status.device.version)
+            }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main, using: check)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main, using: check
+        )
     }
 
     /// Shows fixed sample data, for previews — talks to nothing.
@@ -130,6 +144,7 @@ public final class SettingsModel: ObservableObject {
     }
 
     public func sendFiles(to device: PairedDevice) {
+        guard canShowFileDialog() else { return }
         let panel = NSOpenPanel()
         panel.title = "Send to \(device.name)"
         panel.prompt = "Send"
@@ -155,6 +170,7 @@ public final class SettingsModel: ObservableObject {
     /// Picks a new folder for received files. continuityd checks it can
     /// write there before taking it, and the next status shows it.
     public func chooseReceivedFilesDir() {
+        guard canShowFileDialog() else { return }
         let panel = NSOpenPanel()
         panel.title = "Received Files"
         panel.message = "Choose where files sent to this Mac are saved."
@@ -224,6 +240,22 @@ public final class SettingsModel: ObservableObject {
 
     // MARK: Plumbing
 
+    /// macOS shows no file dialog for an app replaced since it started (see
+    /// `AppUpdate`): says so, rather than doing nothing.
+    private func canShowFileDialog() -> Bool {
+        guard appUpdate.replaced else { return true }
+        problem = Problem(message: "Continuity was updated while this window was open. Quit Continuity from its menu bar icon, close this window, then open Continuity again.")
+        return false
+    }
+
+    /// Swaps this window for the updated version's, once the updated
+    /// Continuity is the one running — so not halfway through the update.
+    private func relaunchIfUpdated(_ running: String) {
+        guard !relaunching, appUpdate.replaced, AppUpdate.versionOnDisk() == running, NSApp?.modalWindow == nil else { return }
+        relaunching = true
+        AppUpdate.relaunch()
+    }
+
     private func update(_ id: String, _ change: (inout PairedDevice) -> Void) {
         guard let index = status?.devices.firstIndex(where: { $0.id == id }) else { return }
         change(&status!.devices[index])
@@ -264,6 +296,7 @@ public final class SettingsModel: ObservableObject {
     private func received(_ status: Status) {
         self.status = status
         connection = .connected
+        relaunchIfUpdated(status.device.version)
         // The selected device may have just been forgotten, or paired.
         switch selection {
         case .device(let id) where device(id) == nil:

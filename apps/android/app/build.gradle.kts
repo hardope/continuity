@@ -11,8 +11,8 @@ android {
         applicationId = "app.continuity.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 46
-        versionName = "0.1.11-beta.1"
+        versionCode = 47
+        versionName = "0.1.11-beta.2"
     }
 
     buildTypes {
