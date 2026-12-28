@@ -2,6 +2,20 @@
 
 All notable user-facing changes to Continuity are documented here.
 
+## [0.1.11] - 2026-12-28
+
+### Added
+
+- **Your Android phone's notifications on your computers.** Choose which computers get them and which apps they come from, in the Android app's new Notifications screen, then turn them on for that phone in the Continuity window on each computer. Dismissing one in either place dismisses it in both, "Hide content" sends only the app's name, and each computer can mute single apps. Everything is off until you turn it on.
+- **Your computer's keyboard and mouse on your Android phone.** Place the phone at an edge of your screen in the Continuity window, move the cursor off that edge, and a pointer appears on the phone: click to tap, drag, scroll, and type. The right button is Back and the middle one Home. Turn it on first under Keyboard and mouse in the Android app's menu, where you also choose which computers may. Nothing works while the phone is locked, and its screen is never sent to the computer.
+
+### Fixed
+
+- **The keyboard works when sharing from a Windows PC.** The mouse crossed over to the other computer, but nothing typed ever did.
+- **Seeing and controlling a Linux computer's screen works again.** Every attempt ended at once, because the desktop kept restoring an old approval that had no screen in it. It now asks again: pick a screen in its dialog, then Share.
+- **Controlling another computer from Linux no longer ends after five seconds.** The window with the other screen in it opened, stayed empty and closed.
+- **On a Mac, updating Continuity while its window is open no longer breaks the window.** It kept running the old version, without what was new, and Send Files… did nothing. The window now reopens itself as the new version.
+
 ## [0.1.11-beta.2] - 2026-12-27
 
 ### Fixed
