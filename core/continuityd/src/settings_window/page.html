@@ -326,6 +326,13 @@ html[data-platform="windows"] .switch input:checked + .track::after { background
 .tip svg { color: var(--muted); margin-top: 1px; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: 12.5px; }
 
+.fold { width: 100%; background: none; text-align: left; border-style: solid none none; }
+.fold:hover { background: var(--hover); }
+.fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fold svg { color: var(--muted); transition: transform 0.15s; }
+.fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .fold svg { transition: none; } }
+
 /* Glide: the desk, and the smaller picker on a device's page */
 .desk { position: relative; margin: 0 auto; touch-action: none; }
 .desk.off { opacity: 0.5; }
@@ -412,6 +419,7 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   shield: '<path d="M12 3 4.5 6v5.5c0 4.7 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.8 7.5-9.5V6z"/>',
   glide: '<path d="M9 5.5 20 10l-4.8 1.7L13 16.5z"/><path d="M3 8h3M2.5 12h5M3 16h6.5"/>',
+  chevron: '<path d="m9 5 7 7-7 7"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4.5V11h-6.5"/>',
   upload: '<path d="M12 15.5V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/>',
@@ -461,6 +469,8 @@ const state = {
   pairing: new Set(),
   dialog: null,
   infoOpen: false,
+  // The phone whose list of notification apps is open.
+  appsOpen: null,
   // The device chosen on the Glide page; its introduction while it's open,
   // { step, device, edge, over, crossed }; and the tile being dragged,
   // which holds back every re-render until it's let go.
@@ -723,8 +733,13 @@ function devicePage(status, device) {
       ? `They're sent while both are connected, for the apps chosen on ${device.name}: open Continuity there and choose Notifications in its menu.`
       : `Then choose this ${HERE}, and which apps to share, on ${device.name}: open Continuity there and choose Notifications in its menu.`;
     let rows = switchRow(`Show ${device.name}'s notifications`, detail, device.show_notifications, "show-notifications", `data-id="${esc(device.id)}"`);
-    if (device.show_notifications) {
-      rows += (device.notification_apps || [])
+    const apps = device.notification_apps || [];
+    if (device.show_notifications && apps.length) {
+      // Grows with every app that ever sends one, so it's closed until asked for.
+      const open = state.appsOpen === device.id;
+      const muted = apps.filter((app) => app.muted).length;
+      rows += `<button class="row fold" data-action="toggle-apps" data-id="${esc(device.id)}" aria-expanded="${open}"><span class="text"><span class="title">Apps</span><span class="detail">${apps.length === 1 ? "1 app" : `${apps.length} apps`}${muted ? `, ${muted} muted` : ""}</span></span>${icon("chevron", 18)}</button>`;
+      if (open) rows += apps
         .map((app) => switchRow(app.name, app.muted ? `Not shown on this ${HERE}` : "Shown", !app.muted, "notification-app", `data-id="${esc(device.id)}" data-app="${esc(app.id)}"`))
         .join("");
     }
@@ -1288,6 +1303,10 @@ document.addEventListener("click", (event) => {
       render();
       document.getElementById("content").scrollTop = 0;
       if (target.dataset.kind === "glide" && !status.glide_setup_seen) openSetup(status);
+      break;
+    case "toggle-apps":
+      state.appsOpen = state.appsOpen === id ? null : id;
+      render();
       break;
     case "glide-choose":
       state.glideChosen = id;

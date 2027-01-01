@@ -117,6 +117,38 @@ struct ToggleRow: View {
     }
 }
 
+/// A row that opens and closes the rows after it. Unlike a DisclosureGroup's,
+/// all of it can be clicked.
+struct FoldRow: View {
+    let title: String
+    let detail: String
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        Button { isOpen.toggle() } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+    }
+}
+
+func notificationAppsSummary(_ apps: [NotificationApp]) -> String {
+    let muted = apps.filter(\.muted).count
+    return (apps.count == 1 ? "1 app" : "\(apps.count) apps") + (muted > 0 ? ", \(muted) muted" : "")
+}
+
 /// A label on the left, its value on the right.
 struct InfoRow: View {
     let label: String

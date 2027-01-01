@@ -293,6 +293,34 @@ struct ThisDeviceView: View {
     }
 }
 
+/// Which of a phone's apps show their notifications here. It grows with
+/// every app that ever sends one, so it's closed until asked for.
+private struct NotificationAppRows: View {
+    @EnvironmentObject private var model: SettingsModel
+    let device: PairedDevice
+    let here: String
+    @State private var isOpen = false
+
+    var body: some View {
+        let apps = device.notificationApps ?? []
+        if !apps.isEmpty {
+            FoldRow(title: "Apps", detail: notificationAppsSummary(apps), isOpen: $isOpen)
+            if isOpen {
+                ForEach(apps) { app in
+                    ToggleRow(
+                        title: app.name,
+                        detail: app.muted ? "Not shown on this \(here)" : "Shown",
+                        isOn: Binding(
+                            get: { !app.muted },
+                            set: { model.setNotificationApp(device, app, muted: !$0) }
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
 struct DeviceView: View {
     @EnvironmentObject private var model: SettingsModel
     let device: PairedDevice
@@ -443,16 +471,7 @@ struct DeviceView: View {
                         )
                     )
                     if device.showNotifications == true {
-                        ForEach(device.notificationApps ?? []) { app in
-                            ToggleRow(
-                                title: app.name,
-                                detail: app.muted ? "Not shown on this \(here)" : "Shown",
-                                isOn: Binding(
-                                    get: { !app.muted },
-                                    set: { model.setNotificationApp(device, app, muted: !$0) }
-                                )
-                            )
-                        }
+                        NotificationAppRows(device: device, here: here)
                     }
                 }
             }

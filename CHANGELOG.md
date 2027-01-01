@@ -15,6 +15,7 @@ All notable user-facing changes to Continuity are documented here.
 ### Changed
 
 - **A device's page is in two parts:** what you can do with it from here, and what it can do here. Control is now called See its screen.
+- **A phone's notification apps fold away.** Its page in the Continuity window shows how many there are; click to see and mute them.
 - **Saying no to Glide is remembered.** The other computer no longer asks again each time it reconnects.
 
 ## [0.1.11] - 2026-12-28
