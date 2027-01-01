@@ -26,7 +26,7 @@ public struct RootView: View {
                             } label: {
                                 Label("About Continuity", systemImage: "info.circle")
                             }
-                            .help("About Continuity, what it's done, and the permissions remote control needs")
+                            .help("About Continuity, what it's done, and the permissions Glide and screen control need")
                         }
                     }
                     .sheet(isPresented: $model.showingInfo) {
@@ -34,6 +34,14 @@ public struct RootView: View {
                             .environmentObject(model)
                             .environment(\.legacyLayout, legacyLayout)
                     }
+                    .background(
+                        // A view of its own: macOS 12 shows only one sheet
+                        // per view.
+                        Color.clear.sheet(isPresented: $model.showingGlideSetup) {
+                            GlideSetupView(status: status)
+                                .environmentObject(model)
+                        }
+                    )
             } else {
                 NotRunningView()
             }
@@ -77,6 +85,10 @@ struct Sidebar: View {
             Section {
                 Label(status.device.name, systemImage: status.device.platform.symbol)
                     .tag(SidebarItem.thisDevice)
+                if status.canShareInput == true {
+                    Label("Glide", systemImage: "cursorarrow.motionlines")
+                        .tag(SidebarItem.glide)
+                }
             }
             Section("Paired Devices") {
                 if status.devices.isEmpty {
@@ -171,7 +183,9 @@ struct Detail: View {
             } else {
                 ThisDeviceView(status: status)
             }
-        case .thisDevice, nil:
+        case .glide where status.canShareInput == true:
+            GlideView(status: status)
+        case .thisDevice, .glide, nil:
             ThisDeviceView(status: status)
         }
     }
@@ -214,7 +228,7 @@ struct PermissionNotice: View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-            Text("Remote control needs \(ListFormatter.localizedString(byJoining: missing.map(\.title))) permission on this Mac.")
+            Text("Glide and screen control need \(ListFormatter.localizedString(byJoining: missing.map(\.title))) permission on this Mac.")
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button("Show How…") { model.showingInfo = true }
@@ -298,20 +312,6 @@ struct DeviceView: View {
         }
     }
 
-    /// What the Keyboard and Mouse row says about this device.
-    private var sharedEdgeDetail: String {
-        guard let edge = device.sharedEdge else {
-            if device.platform == .android {
-                return "Place \(device.name) at an edge of this screen to use it with this Mac's mouse and keyboard. First turn on Keyboard and mouse in Continuity's menu there."
-            }
-            return "Place \(device.name) at an edge of this screen to drive it with this Mac's mouse and keyboard, without seeing its screen."
-        }
-        if status.sharingInputWith == device.id {
-            return "Your mouse and keyboard are on \(device.name) right now. Double-tap Control to bring them back."
-        }
-        return "Move the cursor off the \(edge.rawValue) edge of this screen to use \(device.name); move it back off \(device.name)'s facing edge to return."
-    }
-
     var body: some View {
         Page {
             PageSection {
@@ -329,15 +329,6 @@ struct DeviceView: View {
                     }
                     .primaryActionStyle()
                     .disabled(!device.connected)
-                    if status.canControl(device) {
-                        Button {
-                            model.requestRemoteControl(device)
-                        } label: {
-                            Label("Control \(device.name)…", systemImage: "display")
-                        }
-                        .secondaryActionStyle()
-                        .help("See \(device.name)'s screen and use its keyboard and mouse from this \(here). It asks whoever's at it first, unless it already lets this \(here) in without asking.")
-                    }
                     if device.connected {
                         Button("Disconnect") { model.disconnect(device.id) }
                             .secondaryActionStyle()
@@ -352,50 +343,90 @@ struct DeviceView: View {
             if !theirs.isEmpty {
                 TransfersSection(transfers: theirs)
             }
-            if status.canBeControlled {
-                PageSection(title: "Remote Control") {
-                    ToggleRow(
-                        title: "Control this \(here) without asking",
-                        detail: device.remoteControlAllowed
-                            ? "\(device.name) can see this screen and use its keyboard and mouse whenever it asks."
-                            : "This \(here) asks you first each time \(device.name) wants to control it.",
-                        isOn: Binding(
-                            get: { device.remoteControlAllowed },
-                            set: { allowed in
-                                if allowed {
-                                    confirmingRemoteControl = true
-                                } else {
-                                    model.setRemoteControlAllowed(device, false)
-                                }
+            if status.canShareInput(with: device) || status.canControl(device) {
+                PageSection(title: "Use \(device.name) from This \(here)") {
+                    if status.canShareInput(with: device) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Glide")
+                                Text("When it's next to you: this \(here)'s mouse and keyboard, on its screen. Click the side it's on.")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                        )
-                    )
-                    if !status.missingPermissions.isEmpty {
-                        PermissionNotice(missing: status.missingPermissions)
+                            GlidePicker(device: device, status: status, edge: device.sharedEdge)
+                            if device.sharedEdge != nil {
+                                GlideStatusRow(device: device, status: status)
+                            }
+                        }
+                    }
+                    if status.canControl(device) {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("See its screen")
+                                Text("When it's somewhere else: its screen in a window here. It asks whoever's at it first, unless it already lets this \(here) in.")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            Button("Open Screen…") { model.requestRemoteControl(device) }
+                                .accessibilityLabel("Open \(device.name)'s screen")
+                        }
                     }
                 }
             }
-            if status.canShareInput(with: device) {
-                PageSection(title: "Keyboard and Mouse") {
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Share with \(device.name)")
-                            Text(sharedEdgeDetail)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Picker("", selection: Binding(
-                            get: { device.sharedEdge },
-                            set: { edge in model.setSharedEdge(device, edge) }
-                        )) {
-                            Text("Not placed").tag(ScreenEdge?.none)
-                            ForEach(ScreenEdge.allCases, id: \.self) { edge in
-                                Text(edge.displayName).tag(ScreenEdge?.some(edge))
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 150)
+            if status.canBeControlled || status.canBeUnlocked {
+                PageSection(title: "What \(device.name) Can Do Here") {
+                    if status.canShareInput(with: device), device.platform != .android {
+                        ToggleRow(
+                            title: "Allow Glide",
+                            detail: device.remoteControlAllowed
+                                ? "Included in seeing and controlling this \(here), below."
+                                : "Its mouse and keyboard can come here without asking. It never sees this screen.",
+                            isOn: Binding(
+                                get: { device.glideAllowed == true },
+                                set: { model.setGlideAllowed(device, $0) }
+                            )
+                        )
+                        .disabled(device.remoteControlAllowed)
+                    }
+                    if status.canBeControlled {
+                        ToggleRow(
+                            title: "See and control this \(here) without asking",
+                            detail: device.remoteControlAllowed
+                                ? "\(device.name) can see this screen and use its keyboard and mouse whenever it asks."
+                                : "This \(here) asks you first each time.",
+                            isOn: Binding(
+                                get: { device.remoteControlAllowed },
+                                set: { allowed in
+                                    if allowed {
+                                        confirmingRemoteControl = true
+                                    } else {
+                                        model.setRemoteControlAllowed(device, false)
+                                    }
+                                }
+                            )
+                        )
+                    }
+                    if status.canBeUnlocked {
+                        ToggleRow(
+                            title: "Unlock this \(here)",
+                            detail: "You're notified every time it's used. Locking never needs permission.",
+                            isOn: Binding(
+                                get: { device.unlockAllowed },
+                                set: { allowed in
+                                    if allowed {
+                                        confirmingUnlock = true
+                                    } else {
+                                        model.setUnlockAllowed(device, false)
+                                    }
+                                }
+                            )
+                        )
+                    }
+                    if status.canBeControlled, !status.missingPermissions.isEmpty {
+                        PermissionNotice(missing: status.missingPermissions)
                     }
                 }
             }
@@ -423,24 +454,6 @@ struct DeviceView: View {
                             )
                         }
                     }
-                }
-            }
-            if status.canBeUnlocked {
-                PageSection(title: "Remote Unlock") {
-                    ToggleRow(
-                        title: "Unlock this \(here)",
-                        detail: "You're notified every time it's used. Locking never needs permission.",
-                        isOn: Binding(
-                            get: { device.unlockAllowed },
-                            set: { allowed in
-                                if allowed {
-                                    confirmingUnlock = true
-                                } else {
-                                    model.setUnlockAllowed(device, false)
-                                }
-                            }
-                        )
-                    )
                 }
             }
             PageSection {

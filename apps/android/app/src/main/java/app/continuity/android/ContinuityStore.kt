@@ -322,8 +322,8 @@ object ContinuityStore {
                 log(ActivityKind.FORGOTTEN, "'${event.peerName}' removed this device", Tone.WARNING)
             }
             is FfiSyncEvent.RemoteControlDeclined -> {
-                log(ActivityKind.REMOTE_CONTROL, "'${event.peerName}' declined remote control", Tone.WARNING)
-                notice("'${event.peerName}' declined remote control")
+                log(ActivityKind.REMOTE_CONTROL, "'${event.peerName}' said no to showing its screen", Tone.WARNING)
+                notice("'${event.peerName}' said no to showing its screen")
             }
             is FfiSyncEvent.RemoteControlSessionStarted -> {
                 if (event.role == FfiRemoteControlRole.CONTROLLED) {
@@ -348,13 +348,13 @@ object ContinuityStore {
                 }
                 val reason = event.reason
                 if (reason != null) {
-                    log(ActivityKind.REMOTE_CONTROL, "Remote control of '${event.peerName}' ended: $reason", Tone.WARNING)
+                    log(ActivityKind.REMOTE_CONTROL, "The screen of '${event.peerName}' closed: $reason", Tone.WARNING)
                     // The remote screen just closed under the user; say why
                     // right away (say, the computer's own sharing prompt was
                     // declined) instead of only in the activity feed.
-                    notice("Remote control of '${event.peerName}' ended: $reason")
+                    notice("The screen of '${event.peerName}' closed: $reason")
                 } else {
-                    log(ActivityKind.REMOTE_CONTROL, "Remote control of '${event.peerName}' ended")
+                    log(ActivityKind.REMOTE_CONTROL, "The screen of '${event.peerName}' closed")
                 }
             }
             is FfiSyncEvent.ScreenFrameReceived -> {

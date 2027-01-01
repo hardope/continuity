@@ -1,4 +1,4 @@
-//! Keyboard-and-mouse sharing, the controlling side: this computer's own
+//! Glide — keyboard-and-mouse sharing — the controlling side: this computer's own
 //! mouse and keyboard, forwarded to another computer while the cursor is
 //! "over there" — one keyboard and mouse driving computers side by side,
 //! with no picture of the other screen. The other computer injects what
@@ -71,7 +71,8 @@ use self::windows as platform;
 use crate::remote_viewer::{KeyTranslator, KeyboardForwarder};
 use continuity_daemon::{EngineCommand, RemoteControlRole, SyncEvent};
 use continuity_proto::{InputEventKind, MouseButton as ProtoMouseButton, Platform, ScreenEdge, ScreenSize};
-use std::collections::HashMap;
+use crate::control::GlideReport;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -227,6 +228,15 @@ struct State {
     released_at: Option<Instant>,
     /// Whether the person here has been told the backend couldn't start.
     warned: bool,
+    /// Why the backend isn't watching, while it should be.
+    problem: Option<String>,
+    /// Placed computers whose user said no: not asked again on their own at
+    /// the next connection, only when this user does or they say they're
+    /// ready (`InputSharingReady`). **Real complaint fixed here**: a no was
+    /// put to the same person again at every reconnect.
+    declined: HashSet<String>,
+    /// Placed devices that turned this one away, and why.
+    blocked: HashMap<String, String>,
 }
 
 /// What the backends hold on to, and call back into.
@@ -249,9 +259,32 @@ impl InputShare {
         Self { shared: Arc::new(Shared { commands, state: Mutex::new(State::default()), on_change, backend }) }
     }
 
-    /// The peer this computer's mouse and keyboard are over at right now.
-    pub fn sharing_with(&self) -> Option<String> {
-        self.shared.state.lock().unwrap().grab.as_ref().map(|g| g.peer_id.clone())
+    /// How things stand with each placed device, for the window.
+    pub fn report(&self) -> GlideReport {
+        let state = self.shared.state.lock().unwrap();
+        let placed = |id: &&String| state.placements.contains_key(*id);
+        GlideReport {
+            over: state.grab.as_ref().map(|g| g.peer_id.clone()),
+            ready: state.sessions.keys().filter(placed).cloned().collect(),
+            paused: state.screen_sessions.keys().filter(placed).cloned().collect(),
+            declined: state.declined.iter().filter(placed).cloned().collect(),
+            blocked: state.blocked.iter().filter(|(id, _)| placed(id)).map(|(id, why)| (id.clone(), why.clone())).collect(),
+            problem: if state.placements.is_empty() { None } else { state.problem.clone() },
+        }
+    }
+
+    /// Asks `peer_id` again, this user having said so.
+    pub fn ask(&self, peer_id: &str) {
+        let wanted = {
+            let mut state = self.shared.state.lock().unwrap();
+            state.declined.remove(peer_id);
+            state.blocked.remove(peer_id);
+            state.placements.contains_key(peer_id) && !state.sessions.contains_key(peer_id) && !state.screen_sessions.contains_key(peer_id)
+        };
+        if wanted {
+            let _ = self.shared.commands.send(EngineCommand::RequestRemoteControl { peer_crypto_id: peer_id.to_string(), screen: false });
+        }
+        self.ensure_running();
     }
 
     /// Puts `placements` into effect: a computer newly placed and connected
@@ -261,6 +294,13 @@ impl InputShare {
         let shared = &self.shared;
         let (request, end) = {
             let mut state = shared.state.lock().unwrap();
+            // Nothing to do — and nothing tried again, since this is also
+            // called after `on_change`, which a backend that failed fires.
+            if state.placements == placements {
+                return;
+            }
+            state.declined.retain(|id| placements.contains_key(id));
+            state.blocked.retain(|id, _| placements.contains_key(id));
             let request: Vec<String> = placements
                 .keys()
                 .filter(|id| !state.placements.contains_key(*id) && state.platforms.contains_key(*id) && !state.sessions.contains_key(*id))
@@ -297,7 +337,13 @@ impl InputShare {
         match event {
             SyncEvent::Connected { peer } => {
                 state.platforms.insert(peer.id.clone(), peer.platform);
-                if state.placements.contains_key(&peer.id) && !state.sessions.contains_key(&peer.id) {
+                // A no stands, and so does a computer's reason for turning
+                // this one away: it says when that changes
+                // (`InputSharingReady`, on connecting too). A phone only
+                // says so while connected, and turns away without asking.
+                let phone = matches!(peer.platform, Platform::Android | Platform::Ios);
+                let refused = state.declined.contains(&peer.id) || (!phone && state.blocked.contains_key(&peer.id));
+                if state.placements.contains_key(&peer.id) && !state.sessions.contains_key(&peer.id) && !refused {
                     let _ = shared.commands.send(EngineCommand::RequestRemoteControl { peer_crypto_id: peer.id.clone(), screen: false });
                 }
                 // The permission may have been granted since the backend
@@ -333,12 +379,18 @@ impl InputShare {
             SyncEvent::RemoteControlSessionStarted { peer_id, peer_name, session_id, role: RemoteControlRole::Controlling, screen: false, screen_size } => {
                 let platform = state.platforms.get(peer_id).copied().unwrap_or(Platform::MacOs);
                 let target = Target { session_id: session_id.clone(), name: peer_name.clone(), platform, screen_size: *screen_size };
+                state.declined.remove(peer_id);
+                state.blocked.remove(peer_id);
                 state.sessions.insert(peer_id.clone(), target);
                 tracing::info!("sharing the keyboard and mouse with '{peer_name}' when the cursor crosses to it (its screen {screen_size:?})");
                 drop(state);
                 shared.backend.placements_changed(&shared.watched_edges());
             }
-            SyncEvent::RemoteControlSessionEnded { peer_id, peer_name, session_id, reason } => {
+            SyncEvent::RemoteControlSessionEnded { peer_id, peer_name, session_id, reason, role, screen } => {
+                // Turned away with a reason, or stopped for one.
+                if let (RemoteControlRole::Controlling, false, Some(why)) = (role, *screen, reason) {
+                    state.blocked.insert(peer_id.clone(), why.clone());
+                }
                 if state.screen_sessions.get(peer_id) == Some(session_id) {
                     // A screen session took sharing's place; sharing comes
                     // back now it's over.
@@ -366,15 +418,15 @@ impl InputShare {
             }
             // Turned on over there just now: no waiting for a reconnect.
             SyncEvent::InputSharingReady { peer_id } => {
+                state.declined.remove(peer_id);
+                state.blocked.remove(peer_id);
                 let wanted = state.placements.contains_key(peer_id) && !state.sessions.contains_key(peer_id) && !state.screen_sessions.contains_key(peer_id);
                 if wanted {
                     let _ = shared.commands.send(EngineCommand::RequestRemoteControl { peer_crypto_id: peer_id.clone(), screen: false });
                 }
             }
-            SyncEvent::RemoteControlDeclined { peer_id, peer_name } => {
-                if state.placements.contains_key(peer_id) {
-                    tracing::info!("'{peer_name}' declined to share its keyboard and mouse; placed at an edge, it will be asked again when it reconnects");
-                }
+            SyncEvent::RemoteControlDeclined { peer_id, screen: false, .. } => {
+                state.declined.insert(peer_id.clone());
             }
             SyncEvent::PointerReachedEdge { peer_id, edge, position } => {
                 let coming_back =
@@ -402,7 +454,11 @@ impl InputShare {
             }
         }
         match self.shared.backend.start(&self.shared) {
-            Ok(()) => self.shared.state.lock().unwrap().running = true,
+            Ok(()) => {
+                let mut state = self.shared.state.lock().unwrap();
+                state.running = true;
+                state.problem = None;
+            }
             Err(why) => self.shared.backend_failed(&why),
         }
     }
@@ -415,13 +471,20 @@ impl Shared {
         tracing::warn!("keyboard-and-mouse sharing can't watch this computer's input: {why}");
         let mut state = self.state.lock().unwrap();
         state.running = false;
+        let news = state.problem.as_deref() != Some(why);
+        state.problem = Some(why.to_string());
         if state.grab.is_some() {
             self.release(&mut state, None);
         }
         if !state.warned {
             state.warned = true;
             drop(state);
-            crate::notify(&format!("Keyboard and mouse sharing can't start: {why}"));
+            crate::notify(&format!("Glide can't start: {why}"));
+        } else {
+            drop(state);
+        }
+        if news {
+            (self.on_change)();
         }
     }
 

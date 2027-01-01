@@ -13,6 +13,9 @@
         "remote_control_allowed": true,
         "unlock_allowed": false,
         "shared_edge": "right",
+        "glide_allowed": true,
+        "glide_state": "blocked",
+        "glide_detail": "Pixel 8 can't use Glide: turn on Glide in Continuity's menu there first.",
         "show_notifications": true,
         "notification_apps": [
           { "id": "com.google.android.gm", "name": "Gmail", "muted": true },
@@ -28,6 +31,9 @@
         "remote_control_allowed": false,
         "unlock_allowed": false,
         "shared_edge": null,
+        "glide_allowed": false,
+        "glide_state": null,
+        "glide_detail": null,
         "show_notifications": false,
         "notification_apps": []
       }
@@ -40,6 +46,9 @@
     "controlling_device": null,
     "can_share_input": false,
     "sharing_input_with": null,
+    "glide_enabled": true,
+    "glide_problem": null,
+    "glide_setup_seen": true,
     "transfers": [
       {
         "id": "t4",

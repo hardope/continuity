@@ -423,11 +423,11 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
         AlertDialog(
             onDismissRequest = {},
             icon = { Icon(Icons.Default.Mouse, contentDescription = null) },
-            title = { Text("Allow '${request.peerName}'?") },
+            title = { Text("Use Glide with '${request.peerName}'?") },
             text = {
                 Text(
-                    "'${request.peerName}' wants to use this phone with its keyboard and mouse. It could do anything here " +
-                        "that you can, from now on without asking. You can turn it off under Keyboard and mouse in the menu.",
+                    "'${request.peerName}' wants to use this phone with its mouse and keyboard. It could do anything here " +
+                        "that you can, from now on without asking. You can turn it off under Glide in the menu.",
                 )
             },
             confirmButton = {
@@ -795,7 +795,7 @@ private fun RemoteControlScreen(
                                 )
                             }
                             IconButton(onClick = onEnd) {
-                                Icon(Icons.Default.Close, contentDescription = "End remote control", tint = androidx.compose.ui.graphics.Color.White)
+                                Icon(Icons.Default.Close, contentDescription = "Close the screen", tint = androidx.compose.ui.graphics.Color.White)
                             }
                         }
                     }

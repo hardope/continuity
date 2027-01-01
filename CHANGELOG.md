@@ -2,6 +2,21 @@
 
 All notable user-facing changes to Continuity are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **Glide: one mouse and keyboard for everything on your desk.** What was called Keyboard and mouse now has its own name and its own page in the Continuity window: a map of your desk where you drag each computer or phone to the side it's on, with a short introduction the first time.
+- **Placing one computer places the other.** Put your PC on the right of your Mac, and once the PC has said yes, the Mac is on the left of the PC; moving or removing either updates both. It needs this version on both computers.
+- **See why Glide isn't working.** Each device shows whether it's ready, waiting for a yes, turned down, missing a permission or not connected, with a button to ask again.
+- **Allow Glide without the screen.** A computer can be let in with its mouse and keyboard only, and never sees your screen. Until now that came only with full control.
+- **Glide in the tray menu.** Turn it off and on there, or choose Send Mouse Back when another computer's mouse is on this one.
+
+### Changed
+
+- **A device's page is in two parts:** what you can do with it from here, and what it can do here. Control is now called See its screen.
+- **Saying no to Glide is remembered.** The other computer no longer asks again each time it reconnects.
+
 ## [0.1.11] - 2026-12-28
 
 ### Added

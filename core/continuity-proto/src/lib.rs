@@ -69,7 +69,11 @@ mod b64 {
 /// `NotificationPosted`, `NotificationRemoved` and `NotificationDismiss`;
 /// and `InputSharingReady`, for a phone that can take a computer's keyboard
 /// and mouse. All only sent to a peer that announced v5.
-pub const PROTOCOL_VERSION: u32 = 5;
+///
+/// **v6** adds `GlideLayout` and `GlideLayoutAnswer`, which keep two
+/// computers' layouts facing each other. Only sent to a peer that announced
+/// v6; with an older one each side is placed by hand, as before.
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// Hex-encoded Ed25519 public key. This is the device's permanent identity.
 pub type DeviceId = String;
@@ -395,6 +399,31 @@ pub enum Message {
     /// screen and no session asks for one again, instead of waiting for the
     /// next reconnect. Grants nothing: the request is answered as always.
     InputSharingReady,
+
+    /// v6: where the sender's user has placed the receiver next to the
+    /// sender's screen (`None`: nowhere any more), for the receiver to place
+    /// the sender at the facing edge. Sent whenever it changes and on every
+    /// connection. `changed_at` orders the two sides' changes: the newer one
+    /// wins, wherever it was made. The receiver follows it only if its user
+    /// allows the sender Glide.
+    GlideLayout { edge: Option<ScreenEdge>, changed_at: u64 },
+    /// v6: what became of the `GlideLayout` with the same `changed_at`.
+    GlideLayoutAnswer { changed_at: u64, outcome: GlideLayoutOutcome },
+}
+
+/// What a device did with a peer's `Message::GlideLayout`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlideLayoutOutcome {
+    /// Both sides now face each other.
+    Linked,
+    /// Another device already has the facing edge there; nothing was moved.
+    EdgeTaken,
+    /// Its user hasn't allowed the sender Glide (yet).
+    NotAllowed,
+    /// Something a newer version says.
+    #[serde(other)]
+    Unknown,
 }
 
 /// One notification shared with another device (`Message::NotificationPosted`).
@@ -572,6 +601,21 @@ pub struct NowPlayingInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_glide_layout_round_trips() {
+        for message in [
+            Message::GlideLayout { edge: Some(ScreenEdge::Right), changed_at: 7 },
+            Message::GlideLayout { edge: None, changed_at: 8 },
+            Message::GlideLayoutAnswer { changed_at: 7, outcome: GlideLayoutOutcome::EdgeTaken },
+        ] {
+            let json = serde_json::to_string(&message).unwrap();
+            let back: Message = serde_json::from_str(&json).unwrap();
+            assert_eq!(serde_json::to_string(&back).unwrap(), json);
+        }
+        let newer: GlideLayoutOutcome = serde_json::from_str("\"something_else\"").unwrap();
+        assert_eq!(newer, GlideLayoutOutcome::Unknown);
+    }
 
     #[test]
     fn message_round_trips_through_json() {

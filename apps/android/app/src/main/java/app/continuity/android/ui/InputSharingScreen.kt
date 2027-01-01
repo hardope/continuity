@@ -44,7 +44,7 @@ internal fun InputSharingScreen(snackbarHostState: SnackbarHostState, onBack: ()
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Keyboard and mouse") },
+                title = { Text("Glide") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -62,8 +62,8 @@ internal fun InputSharingScreen(snackbarHostState: SnackbarHostState, onBack: ()
         ) {
             item {
                 SwitchRow(
-                    title = "Use a computer's keyboard and mouse",
-                    detail = "Move the mouse off the edge of the computer's screen and onto this phone. Nothing on this phone's screen is sent to the computer.",
+                    title = "Glide to this phone",
+                    detail = "Use a computer's mouse and keyboard here: move the mouse off the edge of the computer's screen and onto this phone. Nothing on this phone's screen is sent to the computer.",
                     checked = enabled,
                     onChange = { InputSharing.setEnabled(context, it) },
                 )
@@ -97,7 +97,7 @@ internal fun InputSharingScreen(snackbarHostState: SnackbarHostState, onBack: ()
                 item { SectionTitle("On the computer") }
                 item {
                     Hint(
-                        "Open Continuity, choose this phone, and place it at an edge of the screen under Keyboard and mouse. " +
+                        "Open Continuity, choose Glide, and put this phone on the side of the screen where it sits. " +
                             "To come back, move off the opposite edge of this phone, or press Control twice.",
                     )
                 }

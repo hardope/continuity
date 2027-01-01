@@ -21,11 +21,14 @@ use continuity_crypto::TrustStore;
 use continuity_daemon::{EngineCommand, RemoteControlRole, SyncEvent};
 use continuity_proto::{Platform, ScreenEdge, ScreenLockOutcome, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc::UnboundedSender;
+
+mod glide;
+pub use glide::{GlideReport, GlideState};
 
 /// How often the trust store file (and, on macOS, the privacy permissions)
 /// are checked for changes the tray never hears about as an event — a
@@ -89,7 +92,18 @@ pub enum ControlOp {
     /// keyboard-and-mouse sharing (`None` takes it away): moving the cursor
     /// off that edge then drives that computer until it comes back. Refused
     /// where this computer can't share its input (`Status::can_share_input`).
+    /// The computer's own layout follows (see control/glide.rs).
     SetSharedEdge { device: String, edge: Option<ScreenEdge> },
+    /// Glide — keyboard-and-mouse sharing — on or off altogether, both ways.
+    /// The layout is kept.
+    SetGlideEnabled { enabled: bool },
+    /// Whether a paired device may come here with its keyboard and mouse
+    /// without asking. Never the screen: that's `SetRemoteControlAllowed`.
+    SetGlideAllowed { device: String, allowed: bool },
+    /// The window has shown its introduction to Glide.
+    GlideSetupSeen,
+    /// Asks a placed device again that said no, or couldn't.
+    AskForGlide { device: String },
     /// Pairs with a nearby device, or reconnects a paired one.
     Connect { device: String },
     Disconnect { device: String },
@@ -162,6 +176,14 @@ pub struct Status {
     pub can_share_input: bool,
     /// The computer this one's mouse and keyboard are over at right now.
     pub sharing_input_with: Option<String>,
+    /// Whether Glide is on. Off, the layout stays but nothing crosses.
+    pub glide_enabled: bool,
+    /// Why this computer's own mouse and keyboard can't cross to any
+    /// device — a permission missing, a desktop without the means.
+    pub glide_problem: Option<String>,
+    /// Whether the window's introduction to Glide was shown before, or a
+    /// device has been placed without it.
+    pub glide_setup_seen: bool,
     /// Every transfer under way and the most recently finished ones, newest
     /// first.
     pub transfers: Vec<Transfer>,
@@ -273,6 +295,14 @@ pub struct PairedDevice {
     /// The edge of this screen the device is placed at for
     /// keyboard-and-mouse sharing, if any.
     pub shared_edge: Option<ScreenEdge>,
+    /// Whether it may come here with its keyboard and mouse without asking.
+    /// Always when `remote_control_allowed`, which is more.
+    pub glide_allowed: bool,
+    /// What a placed device is up to; `None` while it isn't placed or Glide
+    /// is off.
+    pub glide_state: Option<GlideState>,
+    /// What goes with `glide_state`: why, or what to do about it.
+    pub glide_detail: Option<String>,
     /// Whether its notifications are shown on this computer.
     pub show_notifications: bool,
     /// The apps it has sent notifications from, sorted by name.
@@ -310,6 +340,14 @@ pub struct AppSettings {
     /// keyboard-and-mouse sharing, by device id.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub shared_edges: HashMap<String, ScreenEdge>,
+    /// When each entry of `shared_edges` last changed, in Unix milliseconds,
+    /// kept for one taken off as well (see control/glide.rs).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub glide_changed: HashMap<String, u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub glide_off: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub glide_setup_seen: bool,
     /// The apps each device has sent notifications from, by device id, and
     /// which of them are muted here.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -435,9 +473,12 @@ struct Live {
     /// except for the moment between a second session starting and the
     /// tray ending the first (see `handle_remote_control_sync_event`).
     controlling: HashMap<String, String>,
-    /// The computer this one's mouse and keyboard are over at (see
-    /// `set_input_sharing`).
-    sharing_input_with: Option<String>,
+    glide: GlideReport,
+    links: glide::Links,
+    /// Connected peers too old to keep their layout linked with this one's.
+    unlinked: HashSet<String>,
+    /// See `take_glide_asks`.
+    glide_asks: Vec<String>,
     received_files_dir: PathBuf,
     /// Bumped on every change a watcher should hear about straight away.
     generation: u64,
@@ -546,11 +587,6 @@ impl ControlState {
         cfg!(all(feature = "remote-control", any(target_os = "macos", target_os = "windows", target_os = "linux")))
     }
 
-    /// Which edge each paired computer is placed at.
-    pub fn shared_edges(&self) -> HashMap<String, ScreenEdge> {
-        self.settings.lock().unwrap().shared_edges.clone()
-    }
-
     /// Whether a phone is placed at an edge of this screen. It comes and
     /// goes all day, and asks for sharing again each time.
     pub fn is_placed_phone(&self, peer_id: &str) -> bool {
@@ -559,56 +595,9 @@ impl ControlState {
     }
 
     /// Called after every change to the shared edges.
+    #[cfg_attr(not(feature = "remote-control"), allow(dead_code))]
     pub fn set_on_shared_edges_changed(&self, callback: impl Fn() + Send + Sync + 'static) {
         *self.shared_edges_changed.lock().unwrap() = Some(Box::new(callback));
-    }
-
-    /// The input sharing reporting who the mouse and keyboard are over at
-    /// right now (`None`: here).
-    pub fn set_input_sharing(&self, peer_id: Option<String>) {
-        let mut live = self.live.lock().unwrap();
-        if live.sharing_input_with == peer_id {
-            return;
-        }
-        live.sharing_input_with = peer_id;
-        live.generation += 1;
-        drop(live);
-        self.changed.notify_all();
-    }
-
-    /// Places `device` at `edge` (or takes it away) and saves it. Only a
-    /// paired device, and only where sharing is possible at all.
-    fn set_shared_edge(&self, device: &str, edge: Option<ScreenEdge>) -> Result<(), String> {
-        if !Self::can_share_input() {
-            return Err("This computer can't share its keyboard and mouse yet.".to_string());
-        }
-        let trust = TrustStore::load(self.trust_path.clone()).map_err(|e| format!("couldn't read the paired devices: {e}"))?;
-        if !trust.is_trusted(device) {
-            return Err("That device isn't paired.".to_string());
-        }
-        {
-            let mut settings = self.settings.lock().unwrap();
-            let mut changed = settings.clone();
-            match edge {
-                Some(edge) => {
-                    // One computer per edge.
-                    changed.shared_edges.retain(|_, placed| *placed != edge);
-                    changed.shared_edges.insert(device.to_string(), edge);
-                }
-                None => {
-                    changed.shared_edges.remove(device);
-                }
-            }
-            if let Some(settings_path) = &self.settings_path {
-                changed.save(settings_path).map_err(|e| format!("Couldn't save the change: {e}"))?;
-            }
-            *settings = changed;
-        }
-        if let Some(callback) = self.shared_edges_changed.lock().unwrap().as_ref() {
-            callback();
-        }
-        self.bump();
-        Ok(())
     }
 
     /// Whether a notification that just arrived from `device` is shown: not
@@ -781,6 +770,7 @@ impl ControlState {
             SyncEvent::PausedStateChanged { paused } => live.paused = *paused,
             SyncEvent::UnlockPermissionChanged { .. }
             | SyncEvent::RemoteControlAllowedChanged { .. }
+            | SyncEvent::GlideAllowedChanged { .. }
             | SyncEvent::NotificationSharingChanged { .. }
             | SyncEvent::RevokedByPeer { .. } => {}
             _ => return,
@@ -896,25 +886,36 @@ impl ControlState {
         let trust = TrustStore::load(self.trust_path.clone())
             .map_err(|e| tracing::warn!("couldn't read the trust store for the Continuity window: {e}"))
             .ok();
-        let shared_edges = self.shared_edges();
-        let notification_apps = self.settings.lock().unwrap().notification_apps.clone();
+        let (shared_edges, glide_off, glide_setup_seen, notification_apps) = {
+            let settings = self.settings.lock().unwrap();
+            (settings.shared_edges.clone(), settings.glide_off, settings.glide_setup_seen || !settings.shared_edges.is_empty(), settings.notification_apps.clone())
+        };
         let live = self.live.lock().unwrap();
         let mut devices: Vec<PairedDevice> = trust
             .as_ref()
             .map(|trust| {
                 trust
                     .list()
-                    .map(|d| PairedDevice {
-                        id: d.id.clone(),
-                        name: d.name.clone(),
-                        platform: live.platforms.get(&d.id).copied(),
-                        connected: live.connected.contains_key(&d.id),
-                        paired_at_unix: d.paired_at_unix,
-                        remote_control_allowed: trust.is_remote_control_allowed(&d.id),
-                        unlock_allowed: trust.is_unlock_allowed(&d.id),
-                        shared_edge: shared_edges.get(&d.id).copied(),
-                        show_notifications: trust.shows_notifications_from(&d.id),
-                        notification_apps: notification_apps.get(&d.id).cloned().unwrap_or_default(),
+                    .map(|d| {
+                        let connected = live.connected.contains_key(&d.id);
+                        let placed = shared_edges.contains_key(&d.id) && !glide_off;
+                        let (glide_state, glide_detail) =
+                            if placed { glide::state_of(&live, &d.id, &d.name, connected) } else { (GlideState::NotConnected, None) };
+                        PairedDevice {
+                            id: d.id.clone(),
+                            name: d.name.clone(),
+                            platform: live.platforms.get(&d.id).copied(),
+                            connected,
+                            paired_at_unix: d.paired_at_unix,
+                            remote_control_allowed: trust.is_remote_control_allowed(&d.id),
+                            unlock_allowed: trust.is_unlock_allowed(&d.id),
+                            shared_edge: shared_edges.get(&d.id).copied(),
+                            glide_allowed: trust.is_glide_allowed(&d.id),
+                            glide_state: placed.then_some(glide_state),
+                            glide_detail,
+                            show_notifications: trust.shows_notifications_from(&d.id),
+                            notification_apps: notification_apps.get(&d.id).cloned().unwrap_or_default(),
+                        }
                     })
                     .collect()
             })
@@ -938,7 +939,10 @@ impl ControlState {
             can_control_others: cfg!(feature = "remote-control"),
             controlling_device: live.controlling.keys().min().cloned(),
             can_share_input: Self::can_share_input(),
-            sharing_input_with: live.sharing_input_with.clone(),
+            sharing_input_with: live.glide.over.clone(),
+            glide_enabled: !glide_off,
+            glide_problem: live.glide.problem.clone(),
+            glide_setup_seen,
             transfers: live.transfers.iter().rev().cloned().collect(),
             about: self.about.clone(),
             activity: live.activity.clone(),
@@ -1009,7 +1013,18 @@ impl ControlState {
                 EngineCommand::SetShowNotifications { peer_crypto_id: device, show }
             }
             ControlOp::SetNotificationAppMuted { device, app, muted } => return self.set_notification_app_muted(&device, &app, muted),
-            ControlOp::SetSharedEdge { device, edge } => return self.set_shared_edge(&device, edge),
+            ControlOp::SetSharedEdge { device, edge } => return self.set_shared_edge(&device, edge, commands),
+            ControlOp::SetGlideEnabled { enabled } => return self.set_glide_enabled(enabled, commands),
+            ControlOp::SetGlideAllowed { device, allowed } => {
+                paired(&device)?;
+                EngineCommand::SetGlideAllowed { peer_crypto_id: device, allowed }
+            }
+            ControlOp::GlideSetupSeen => return self.glide_setup_seen(),
+            ControlOp::AskForGlide { device } => {
+                paired(&device)?;
+                self.ask_for_glide(&device);
+                return Ok(());
+            }
             ControlOp::Connect { device } => EngineCommand::ReconnectPeer { peer_crypto_id: device },
             ControlOp::Disconnect { device } => EngineCommand::DisconnectPeer { peer_crypto_id: device },
             ControlOp::Forget { device } => {
@@ -1283,6 +1298,9 @@ mod tests {
                     remote_control_allowed: true,
                     unlock_allowed: false,
                     shared_edge: Some(ScreenEdge::Right),
+                    glide_allowed: true,
+                    glide_state: Some(GlideState::Blocked),
+                    glide_detail: Some("Pixel 8 can't use Glide: turn on Glide in Continuity's menu there first.".into()),
                     show_notifications: true,
                     notification_apps: vec![
                         NotificationApp { id: "com.google.android.gm".into(), name: "Gmail".into(), muted: true },
@@ -1298,6 +1316,9 @@ mod tests {
                     remote_control_allowed: false,
                     unlock_allowed: false,
                     shared_edge: None,
+                    glide_allowed: false,
+                    glide_state: None,
+                    glide_detail: None,
                     show_notifications: false,
                     notification_apps: vec![],
                 },
@@ -1310,6 +1331,9 @@ mod tests {
             controlling_device: None,
             can_share_input: false,
             sharing_input_with: None,
+            glide_enabled: true,
+            glide_problem: None,
+            glide_setup_seen: true,
             transfers,
             about: About {
                 protocol_version: 2,
@@ -1750,7 +1774,7 @@ mod tests {
             peer_id: peer.into(),
             peer_name: name.into(),
             session_id: session.into(),
-            reason: None,
+            reason: None, role: RemoteControlRole::Controlling, screen: true,
         };
 
         // Being controlled doesn't count.

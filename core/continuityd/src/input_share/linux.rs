@@ -182,7 +182,7 @@ async fn run(
     let connection = Connection::session().await.map_err(|e| format!("couldn't reach this desktop's session bus: {e}"))?;
     let version = property_u32(&connection, INPUT_CAPTURE_IFACE, "version").await.map_err(|e| {
         tracing::debug!("no InputCapture portal: {e}");
-        "this desktop can't share its keyboard and mouse (it needs the input-capture portal: GNOME 45 or KDE Plasma 6.1 or newer, on Wayland)"
+        "this desktop doesn't support it (it needs the input-capture portal: GNOME 45 or KDE Plasma 6.1 or newer, on Wayland)"
             .to_string()
     })?;
     tracing::info!("InputCapture portal v{version}");

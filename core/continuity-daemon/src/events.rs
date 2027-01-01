@@ -1,4 +1,4 @@
-use continuity_proto::{DeviceInfo, InputEventKind, MediaCommand, NotificationInfo, NowPlayingInfo, ScreenEdge, ScreenLockAction, ScreenLockOutcome, ScreenSize};
+use continuity_proto::{DeviceInfo, GlideLayoutOutcome, InputEventKind, MediaCommand, NotificationInfo, NowPlayingInfo, ScreenEdge, ScreenLockAction, ScreenLockOutcome, ScreenSize};
 
 /// Which side of an active remote-control session this device is on —
 /// tells a shell which UI to show: `Controlling` gets the live screen
@@ -122,11 +122,15 @@ pub enum SyncEvent {
     /// iOS, Linux, or a "lite" build), the engine auto-declines before
     /// this event is ever emitted, so a shell only ever sees this when
     /// accepting is actually possible.
-    RemoteControlRequested { peer_id: String, peer_name: String, session_id: String },
+    ///
+    /// `screen` is false when only the keyboard and mouse are asked for
+    /// (Glide): a shell that asks about that in its own words answers with
+    /// `EngineCommand::RespondToGlideRequest`.
+    RemoteControlRequested { peer_id: String, peer_name: String, session_id: String, screen: bool },
     /// This device's own `EngineCommand::RequestRemoteControl` was
     /// declined by the peer (or the peer has no remote-control capability
-    /// at all and auto-declined).
-    RemoteControlDeclined { peer_id: String, peer_name: String },
+    /// at all and auto-declined). `screen` is what had been asked for.
+    RemoteControlDeclined { peer_id: String, peer_name: String, screen: bool },
     /// A session is now active — on the controlling side, once the peer
     /// accepts; on the controlled side, immediately after the local user
     /// approves (no need to wait on a round trip to know it's "really"
@@ -157,7 +161,15 @@ pub enum SyncEvent {
     /// `None` for a clean, expected end (either side's own `EndSession`
     /// command); `Some(...)` when it ended because something went wrong,
     /// so a shell can distinguish "you clicked End" from "this broke."
-    RemoteControlSessionEnded { peer_id: String, peer_name: String, session_id: String, reason: Option<String> },
+    /// `role` and `screen` as in `RemoteControlSessionStarted`.
+    RemoteControlSessionEnded {
+        peer_id: String,
+        peer_name: String,
+        session_id: String,
+        reason: Option<String>,
+        role: RemoteControlRole,
+        screen: bool,
+    },
     /// One still-JPEG-encoded frame of the controlled peer's screen, for
     /// the controlling side's live view. Pushed as fast as the controlled
     /// side's `RemoteControlHost::
@@ -205,6 +217,17 @@ pub enum SyncEvent {
     /// A peer would now take this device's keyboard and mouse
     /// (`Message::InputSharingReady`).
     InputSharingReady { peer_id: String },
+    /// Whether one paired peer may use this device's keyboard and mouse
+    /// through Glide without asking (`TrustStore::is_glide_allowed`).
+    /// Emitted when `RemoteControlAllowedChanged` is, and whenever it's set.
+    GlideAllowedChanged { peer_id: String, allowed: bool },
+    /// A peer said where it has placed this device (`Message::GlideLayout`).
+    /// A shell with a layout of its own follows it if `allowed` — this
+    /// device's user allows the peer Glide — and answers with
+    /// `EngineCommand::AnswerGlideLayout`.
+    GlideLayoutReceived { peer_id: String, edge: Option<ScreenEdge>, changed_at: u64, allowed: bool },
+    /// What a peer did with this device's `EngineCommand::SendGlideLayout`.
+    GlideLayoutAnswered { peer_id: String, changed_at: u64, outcome: GlideLayoutOutcome },
 }
 
 /// The `SyncEvent::FileTransferFailed` reason for a transfer cancelled on
@@ -316,7 +339,14 @@ pub enum EngineCommand {
     /// capture fails to start, the session ends right away with a reason
     /// rather than accepting into a session that can never actually send
     /// frames.
+    ///
+    /// Accepting remembers the yes for next time: for the screen and
+    /// everything with it, or — when only the keyboard and mouse had been
+    /// asked for, by a device that could ask for more — for Glide alone.
     RespondToRemoteControlRequest { peer_crypto_id: String, accept: bool },
+    /// Answers a request for the keyboard and mouse alone, and never one for
+    /// the screen that came in while the question was up.
+    RespondToGlideRequest { peer_crypto_id: String, accept: bool },
     /// Sends one input event to inject on `peer_crypto_id`, which must
     /// have an active session with this device *in the `Controlling`
     /// role* — silently dropped otherwise (there's nothing to inject
@@ -369,4 +399,22 @@ pub enum EngineCommand {
     /// This device would now take a keyboard and mouse when it wouldn't
     /// before: tells one connected peer, or all of them (`None`).
     AnnounceInputSharingReady { peer_crypto_id: Option<String> },
+    /// Sets or clears one paired peer's permission to use this device with
+    /// its keyboard and mouse (`TrustStore::set_glide_allowed`). Cleared, its
+    /// Glide session ends; set, it's told it can ask again. Confirmed by
+    /// `SyncEvent::GlideAllowedChanged`.
+    SetGlideAllowed { peer_crypto_id: String, allowed: bool },
+    /// Glide as a whole on this device, on until told otherwise. Off, every
+    /// peer's Glide session here ends and new ones are turned away with a
+    /// reason, unasked; on again, the peers are told.
+    SetGlideEnabled(bool),
+    /// Ends every session in which a peer uses this device with its keyboard
+    /// and mouse through Glide, which brings their cursors home. Nothing is
+    /// wrong, so they ask for a new one soon after.
+    SendGlideHome,
+    /// Tells a connected v6 peer where it's placed (`Message::GlideLayout`).
+    /// Ignored for any other.
+    SendGlideLayout { peer_crypto_id: String, edge: Option<ScreenEdge>, changed_at: u64 },
+    /// Answers `SyncEvent::GlideLayoutReceived`.
+    AnswerGlideLayout { peer_crypto_id: String, changed_at: u64, outcome: GlideLayoutOutcome },
 }

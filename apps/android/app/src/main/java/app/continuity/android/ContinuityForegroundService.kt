@@ -215,7 +215,7 @@ class ContinuityForegroundService : Service() {
                 if (controlledBy.isEmpty()) {
                     getString(R.string.foreground_notification_text)
                 } else {
-                    "${controlledBy.joinToString { "'$it'" }} can use this phone with its keyboard and mouse"
+                    "${controlledBy.joinToString { "'$it'" }} can glide to this phone"
                 },
             )
             .setSmallIcon(R.drawable.ic_notification)
@@ -224,7 +224,7 @@ class ContinuityForegroundService : Service() {
             .apply {
                 if (controlledBy.isNotEmpty()) {
                     val off = Intent(this@ContinuityForegroundService, ContinuityForegroundService::class.java).setAction(ACTION_INPUT_OFF)
-                    addAction(0, "Turn off", servicePendingIntent(0, off))
+                    addAction(0, "Turn off Glide", servicePendingIntent(0, off))
                 }
             }
             .build()
@@ -248,9 +248,9 @@ class ContinuityForegroundService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE,
         )
-        val question = "'${event.peerName}' wants to use this phone with its keyboard and mouse. It could do anything here that you can, from now on without asking."
+        val question = "'${event.peerName}' wants to use this phone with its mouse and keyboard. It could do anything here that you can, from now on without asking."
         val notification = NotificationCompat.Builder(this, CHANNEL_REQUESTS)
-            .setContentTitle("Allow '${event.peerName}'?")
+            .setContentTitle("Use Glide with '${event.peerName}'?")
             .setContentText(question)
             .setStyle(NotificationCompat.BigTextStyle().bigText(question))
             .setSmallIcon(R.drawable.ic_notification)
@@ -300,7 +300,7 @@ class ContinuityForegroundService : Service() {
             // notification for the same reason PairingDeclined is above
             // — you might not be looking at the app when the answer
             // comes back.
-            is FfiSyncEvent.RemoteControlDeclined -> "'${event.peerName}' declined the remote control request"
+            is FfiSyncEvent.RemoteControlDeclined -> "'${event.peerName}' said no to showing its screen"
             is FfiSyncEvent.Paired,
             is FfiSyncEvent.Connected,
             is FfiSyncEvent.ClipboardReceived,

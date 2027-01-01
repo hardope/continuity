@@ -5,7 +5,7 @@
 <h1 align="center">Continuity</h1>
 
 <p align="center">
-  Clipboard, files, media and full remote control across macOS, Windows, Linux and Android —<br>
+  Clipboard, files, media, and one mouse and keyboard across macOS, Windows, Linux and Android —<br>
   directly over your own network. No cloud, no account.
 </p>
 
@@ -60,11 +60,11 @@ Continuity fills the gap Apple's own Continuity leaves at the edge of its ecosys
 - **Clipboard** — copy text on one device and paste it on any other; each copy goes to every connected device.
 - **Files** — send from a device's page (in the Continuity window or on your phone), from the tray menu, from your file manager — right-click → Send to on Windows, a Send with Continuity entry in Files, Dolphin and Nemo on Linux, Open With → Continuity in Finder — or from any Android app's share sheet. Any size: big files get a connection of their own and pick up where they left off if it drops, and either device can cancel one. They arrive in `Downloads/Continuity` (`Download/Continuity` on Android), or a folder you choose, and a notification says so.
 - **Media** — see what's playing on a computer and control it from your phone: play and pause, previous and next, seek, volume, with the artwork, title and artist.
-- **Remote control** — use a computer's keyboard and mouse, and see its screen, from your phone or from another computer. The computer asks you first, unless you've told it to trust that device.
-- **Your computer's keyboard and mouse on your Android phone** — move the cursor off the edge of your screen and onto the phone, then click, scroll and type there. Off until you turn it on, and only for the computers you allow.
+- **Glide** — one mouse and keyboard for everything on your desk. Put each computer or Android phone where it sits on the Glide page, then push the mouse past that edge of your screen: it carries on over there, and so does your typing. Press Control twice to bring it back. Placing one computer places you on the other, too, and each asks before it lets the other in.
+- **See its screen** — see and control another computer's screen from your phone or from another computer. The computer asks you first, unless you've told it to trust that device.
 - **Notifications** — see your Android phone's notifications on the computers you choose, from the apps you choose, and dismiss them from there.
 - **Lock and unlock** — lock any of your computers from your phone. A Linux computer can be unlocked too, once you've allowed that phone to.
-- **The Continuity window** — tray menu → **Open Continuity** on every desktop (on Windows, clicking the tray icon too): paired and nearby devices, pairing, sending files and the transfers under way, where received files go, taking control of another computer, what each device is allowed to do, pausing sync, and an **ⓘ** panel with what Continuity has done since it started and what remote control needs on that computer.
+- **The Continuity window** — tray menu → **Open Continuity** on every desktop (on Windows, clicking the tray icon too): paired and nearby devices, pairing, sending files and the transfers under way, where received files go, placing devices for Glide, opening another computer's screen, what each device is allowed to do, pausing sync, and an **ⓘ** panel with what Continuity has done since it started and what Glide and screen control need on that computer.
 - **Private by design** — devices find each other with mDNS and talk directly over TLS 1.3 with mutual authentication. Pairing is trust-on-first-use, confirmed by comparing a 6-digit code on both screens — the same trust model as SSH host keys.
 
 ## Download
@@ -78,7 +78,7 @@ Get the file for each device from the [latest release](https://github.com/hardop
 | **Linux** | `sudo apt install ./continuity-linux.deb`, which also installs the libraries it needs, then run `continuityd`. | Ubuntu 24.04 or Debian 13 or later, x86-64. |
 | **Android** | Open `continuity-android.apk` on the phone, allowing installs from unknown sources. | Android 8 or later. |
 
-Nothing is signed with a paid certificate yet, so expect one warning the first time. On **macOS** the app is ad-hoc signed but not notarized: right-click Continuity → **Open** (on macOS 15 and later: System Settings → Privacy & Security → **Open Anyway**). On **Windows**, SmartScreen: **More info** → **Run anyway**. If Windows Security later removes Continuity (it can mistake an unsigned app that watches the keyboard, as keyboard-and-mouse sharing must, for a keylogger), open Windows Security → **Protection history**, pick the Continuity entry, choose **Actions** → **Allow on device**, then run the installer again. The first time it starts on a Mac, macOS asks whether Continuity may send notifications: **Allow** is under the prompt's **Options** button.
+Nothing is signed with a paid certificate yet, so expect one warning the first time. On **macOS** the app is ad-hoc signed but not notarized: right-click Continuity → **Open** (on macOS 15 and later: System Settings → Privacy & Security → **Open Anyway**). On **Windows**, SmartScreen: **More info** → **Run anyway**. If Windows Security later removes Continuity (it can mistake an unsigned app that watches the keyboard, as Glide must, for a keylogger), open Windows Security → **Protection history**, pick the Continuity entry, choose **Actions** → **Allow on device**, then run the installer again. The first time it starts on a Mac, macOS asks whether Continuity may send notifications: **Allow** is under the prompt's **Options** button.
 
 Continuity lives in the menu bar or system tray, and its window opens from there. Windows 11 often hides a new tray icon behind the **^** overflow — drag it onto the taskbar to keep it in view. On GNOME the tray icon needs AppIndicator support: Ubuntu has it built in; elsewhere, install the AppIndicator extension.
 
@@ -89,12 +89,13 @@ Continuity lives in the menu bar or system tray, and its window opens from there
 3. Pick the other device under **Nearby** and pair. Both screens show a 6-digit code — confirm on each only if they match. Pairing is always a deliberate step: nothing pairs on its own.
 4. From then on, paired devices reconnect by themselves. Copy something to try the clipboard, or open a device's page to send files, control its music, lock it or take over its screen.
 
-## What remote control needs
+## What Glide and screen control need
 
-- **macOS** — two permissions: **Screen Recording** (otherwise the phone sees only the wallpaper) and **Accessibility** (keyboard and mouse, and your phone's play, pause and skip buttons). The Continuity window's **ⓘ** shows whether each is on, with a **Grant…** button that asks for it and opens the right page of System Settings. macOS applies Screen Recording after Continuity restarts. On macOS 15 and later, also allow Local Network access when asked, or Continuity can't find your devices.
+- **macOS** — two permissions: **Screen Recording** (otherwise another device sees only the wallpaper) and **Accessibility** (Glide, the keyboard and mouse, and your phone's play, pause and skip buttons). The Continuity window's **ⓘ** shows whether each is on, with a **Grant…** button that asks for it and opens the right page of System Settings. macOS applies Screen Recording after Continuity restarts. On macOS 15 and later, also allow Local Network access when asked, or Continuity can't find your devices.
 - **Windows** — nothing to set up. Windows doesn't let one app type into another running as administrator, or into a UAC prompt, so those stay view-only. If your devices can't find the PC, allow Continuity through Windows Defender Firewall on private networks.
-- **Linux** — through the desktop's screen-sharing portal (GNOME and KDE, including Wayland). The first time, the desktop asks you to share the screen: choose it and allow it, and where the desktop supports it, it remembers. Remote unlock works with GNOME's and KDE Plasma's lock screens (some standalone lockers, like swaylock, ignore it) and is off until you allow it for a device.
-- **Every computer** asks before a device takes control, unless you've switched on **Control this computer without asking** for that device in the Continuity window.
+- **Linux** — through the desktop's screen-sharing portal (GNOME and KDE, including Wayland). The first time, the desktop asks you to share the screen: choose it and allow it, and where the desktop supports it, it remembers. Gliding from a Linux computer to another device needs GNOME 45 or KDE Plasma 6.1 or later, on Wayland. Remote unlock works with GNOME's and KDE Plasma's lock screens (some standalone lockers, like swaylock, ignore it) and is off until you allow it for a device.
+- **Android** — Glide is off until you turn it on under **Glide** in the app's menu, where you also allow Continuity in Accessibility settings and choose which computers may use the phone.
+- **Every computer** asks before it lets a device in. **Allow Glide** lets a computer's mouse and keyboard come here without ever seeing the screen; **See and control this computer without asking** covers the screen too. Both are on each device's page in the Continuity window.
 
 ## Status
 

@@ -226,6 +226,12 @@ fn main() -> anyhow::Result<()> {
     let open_item = MenuItem::new("Open Continuity", true, None);
     let send_submenu = Submenu::new("Send File", true);
     let pause_item = MenuItem::new("Pause Syncing", true, None);
+    // Glide (see input_share/): on or off, and — while a computer can come
+    // here with its mouse — a way to send that mouse home from this side.
+    #[cfg(feature = "remote-control")]
+    let glide_item = tray_icon::menu::CheckMenuItem::new("Glide", true, true, None);
+    #[cfg(feature = "remote-control")]
+    let glide_home_item = MenuItem::new("Send Mouse Back", true, None);
     let quit_item = MenuItem::new("Quit Continuity", true, None);
     let open_item_id = open_item.id().clone();
     let pause_item_id = pause_item.id().clone();
@@ -246,6 +252,8 @@ fn main() -> anyhow::Result<()> {
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&send_submenu)?;
     menu.append(&pause_item)?;
+    #[cfg(feature = "remote-control")]
+    menu.append(&glide_item)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&quit_item)?;
 
@@ -301,6 +309,11 @@ fn main() -> anyhow::Result<()> {
         app_settings,
     );
     control.spawn_trust_watcher();
+    #[cfg(feature = "remote-control")]
+    if !control.glide_enabled() {
+        let _ = commands.send(EngineCommand::SetGlideEnabled(false));
+        glide_item.set_checked(false);
+    }
     control.spawn_received_dir_watcher(received_files_dir(&profile()), commands.clone());
     // Keyboard-and-mouse sharing with the computers placed at this screen's
     // edges (see input_share/). The window changes the placements
@@ -315,7 +328,7 @@ fn main() -> anyhow::Result<()> {
             }),
             &profile(),
         );
-        share.set_placements(control.shared_edges());
+        share.set_placements(control.active_edges());
         let changed = Mutex::new(event_loop.create_proxy());
         control.set_on_shared_edges_changed(move || {
             let _ = changed.lock().unwrap().send_event(AppEvent::InputShareChanged);
@@ -342,13 +355,14 @@ fn main() -> anyhow::Result<()> {
     // tooltip that announced each, oldest first — the tray icon's red dot
     // stays while any is left.
     let mut remote_sessions: Vec<(String, String)> = Vec::new();
-    // Keyboard-and-mouse sharing's sessions, by id: open whenever a placed
-    // computer is connected, so neither announced nor dotted.
     let phone_notifications = phone_notifications::PhoneNotifications::default();
-    let mut sharing_sessions: std::collections::HashSet<String> = std::collections::HashSet::new();
-    // Why a phone placed at an edge last didn't take the keyboard and
-    // mouse, by its id: said once, not at every connection.
-    let mut phones_told_about: HashMap<String, String> = HashMap::new();
+    // Glide sessions other computers have with this one, by id: while there
+    // are any, the tray offers to send their mouse back.
+    #[cfg(feature = "remote-control")]
+    let mut glide_visitors: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // Why a placed device last didn't take the keyboard and mouse, by its
+    // id: said once, not at every connection.
+    let mut glide_told: HashMap<String, String> = HashMap::new();
     // The open remote-control viewer window, if any — at most one at a
     // time (mirrors the engine's own one-Controlled-session-device-wide
     // rule; nothing stops *this* device from controlling several peers
@@ -434,8 +448,27 @@ fn main() -> anyhow::Result<()> {
         match event {
             tao::event::Event::UserEvent(AppEvent::Engine(sync_event)) => {
                 control.observe(&sync_event);
+                control.observe_glide(&sync_event, &commands);
                 #[cfg(feature = "remote-control")]
-                input_share.observe(&sync_event);
+                {
+                    input_share.observe(&sync_event);
+                    if !matches!(sync_event, SyncEvent::FileTransferProgress { .. }) {
+                        control.set_glide_report(input_share.report());
+                    }
+                    let had_visitors = !glide_visitors.is_empty();
+                    match &sync_event {
+                        SyncEvent::RemoteControlSessionStarted { role: continuity_daemon::RemoteControlRole::Controlled, screen: false, session_id, .. } => {
+                            glide_visitors.insert(session_id.clone());
+                        }
+                        SyncEvent::RemoteControlSessionEnded { session_id, .. } => {
+                            glide_visitors.remove(session_id);
+                        }
+                        _ => {}
+                    }
+                    if had_visitors == glide_visitors.is_empty() {
+                        let _ = if had_visitors { menu.remove(&glide_home_item) } else { menu.insert(&glide_home_item, menu.items().len().saturating_sub(2)) };
+                    }
+                }
                 let tray_line = match &sync_event {
                     SyncEvent::FileTransferProgress { .. } => Some(false),
                     SyncEvent::FileSending { .. }
@@ -470,8 +503,7 @@ fn main() -> anyhow::Result<()> {
                     &control,
                     &phone_notifications,
                     &mut remote_sessions,
-                    &mut sharing_sessions,
-                    &mut phones_told_about,
+                    &mut glide_told,
                 );
                 if let Some(changed) = tray_line {
                     refresh_tray_transfers(&control, &menu, &transfer_item, &tray_icon, &remote_sessions, &mut tray_transfers, changed);
@@ -506,13 +538,27 @@ fn main() -> anyhow::Result<()> {
             tao::event::Event::UserEvent(AppEvent::OpenWindow) => open_window = true,
             #[cfg(feature = "remote-control")]
             tao::event::Event::UserEvent(AppEvent::InputShareChanged) => {
-                input_share.set_placements(control.shared_edges());
-                control.set_input_sharing(input_share.sharing_with());
+                input_share.set_placements(control.active_edges());
+                for device in control.take_glide_asks() {
+                    input_share.ask(&device);
+                }
+                control.set_glide_report(input_share.report());
+                glide_item.set_checked(control.glide_enabled());
             }
             _ => {}
         }
 
         if let Ok(event) = MenuEvent::receiver().try_recv() {
+            #[cfg(feature = "remote-control")]
+            if event.id == *glide_item.id() {
+                if let Err(e) = control.apply(control::ControlOp::SetGlideEnabled { enabled: !control.glide_enabled() }, &commands) {
+                    notify(&e);
+                }
+                // The click ticks it by itself; what's saved decides.
+                glide_item.set_checked(control.glide_enabled());
+            } else if event.id == *glide_home_item.id() {
+                let _ = commands.send(EngineCommand::SendGlideHome);
+            }
             if event.id == open_item_id || event.id == transfer_item_id {
                 open_window = true;
             } else if event.id == pause_item_id {
@@ -614,8 +660,7 @@ fn handle_sync_event(
     control: &control::ControlState,
     phone_notifications: &phone_notifications::PhoneNotifications,
     remote_sessions: &mut Vec<(String, String)>,
-    sharing_sessions: &mut std::collections::HashSet<String>,
-    phones_told_about: &mut HashMap<String, String>,
+    glide_told: &mut HashMap<String, String>,
 ) {
     match event {
         SyncEvent::Listening { port } => tracing::info!("listening on port {port}"),
@@ -732,15 +777,18 @@ fn handle_sync_event(
         // so far); fires once per connection per ping interval (30s), too
         // frequent to be worth a debug log line on its own.
         SyncEvent::PeerActivity { .. } => {}
+        SyncEvent::RemoteControlRequested { peer_id, peer_name, screen: false, .. } => prompt_glide(peer_id, peer_name, commands.clone()),
         SyncEvent::RemoteControlRequested { peer_id, peer_name, .. } => prompt_remote_control(peer_id, peer_name, commands.clone()),
-        SyncEvent::RemoteControlDeclined { peer_id, peer_name } if control.is_placed_phone(&peer_id) => {
-            let text = format!("'{peer_name}' doesn't allow this computer to use it. Turn this computer on under Keyboard and mouse in Continuity's menu there.");
-            if phones_told_about.insert(peer_id, text.clone()).as_ref() != Some(&text) {
-                notify(&text);
-            }
+        SyncEvent::RemoteControlDeclined { peer_id, peer_name, screen: false } => {
+            let text = if control.is_placed_phone(&peer_id) {
+                format!("'{peer_name}' doesn't allow this computer to use it. Turn this computer on under Glide in Continuity's menu there.")
+            } else {
+                format!("'{peer_name}' said no to Glide. To ask again, open Continuity and choose Glide.")
+            };
+            tell_once(glide_told, peer_id, text);
         }
         SyncEvent::RemoteControlDeclined { peer_name, .. } => {
-            notify(&format!("'{peer_name}' declined the remote control request"));
+            notify(&format!("'{peer_name}' said no to showing its screen"));
         }
         // Keyboard-and-mouse sharing keeps a session open with every placed
         // computer that's connected, in both directions; it isn't anyone
@@ -748,9 +796,10 @@ fn handle_sync_event(
         // fixed here**: every connection told this computer it was "now
         // being controlled", and kept the tray's red dot on for good.
         SyncEvent::RemoteControlSessionStarted { peer_id, peer_name, role, session_id, screen: false, .. } => {
-            phones_told_about.remove(&peer_id);
-            tracing::info!("keyboard-and-mouse sharing session with '{peer_name}' up ({role:?})");
-            sharing_sessions.insert(session_id);
+            tracing::info!("Glide session {session_id} with '{peer_name}' up ({role:?})");
+            if role == continuity_daemon::RemoteControlRole::Controlling {
+                glide_told.remove(&peer_id);
+            }
         }
         SyncEvent::RemoteControlSessionStarted { peer_name, role, session_id, .. } => {
             let text = match role {
@@ -758,7 +807,7 @@ fn handle_sync_event(
                     format!("'{peer_name}' is now controlling this device — click here or use the peer's app to end it")
                 }
                 continuity_daemon::RemoteControlRole::Controlling => {
-                    format!("remote control session with '{peer_name}' started")
+                    format!("the screen of '{peer_name}' is open")
                 }
             };
             notify(&text);
@@ -777,26 +826,19 @@ fn handle_sync_event(
         // session ends the first only after it has started (see
         // `handle_remote_control_sync_event`), and this device can be
         // controlled while it controls another.
-        // Sharing's sessions come and go with connections unannounced; only
-        // one that stopped for a reason (the other computer's desktop
-        // refusing, say) is worth saying.
-        SyncEvent::RemoteControlSessionEnded { peer_name, reason, session_id, .. } if sharing_sessions.contains(&session_id) => {
-            sharing_sessions.remove(&session_id);
-            match reason {
-                Some(reason) => notify(&format!("Keyboard and mouse sharing with '{peer_name}' stopped: {reason}")),
-                None => tracing::info!("keyboard-and-mouse sharing session with '{peer_name}' ended"),
-            }
-        }
-        // Turned away before it started: the phone has it turned off.
-        SyncEvent::RemoteControlSessionEnded { peer_id, reason: Some(reason), .. } if control.is_placed_phone(&peer_id) => {
-            if phones_told_about.insert(peer_id, reason.clone()).as_ref() != Some(&reason) {
-                notify(&reason);
-            }
-        }
+        // Glide's sessions come and go with connections unannounced; only
+        // one that stopped, or never started, for a reason is worth saying.
+        // On the side being used that's its desktop refusing input — not
+        // its own user having just turned Glide off.
+        SyncEvent::RemoteControlSessionEnded { peer_id, peer_name, reason, role, screen: false, .. } => match reason {
+            Some(reason) if role == continuity_daemon::RemoteControlRole::Controlling => tell_once(glide_told, peer_id, reason),
+            Some(reason) if control.glide_enabled() && control.glide_allowed(&peer_id) => notify(&reason),
+            reason => tracing::info!("Glide session with '{peer_name}' ended ({role:?}): {reason:?}"),
+        },
         SyncEvent::RemoteControlSessionEnded { peer_name, reason, session_id, .. } => {
             let text = match reason {
-                Some(reason) => format!("Remote control session with '{peer_name}' ended: {reason}"),
-                None => format!("Remote control session with '{peer_name}' ended"),
+                Some(reason) => format!("Seeing and controlling the screen with '{peer_name}' ended: {reason}"),
+                None => format!("Seeing and controlling the screen with '{peer_name}' ended"),
             };
             notify(&text);
             remote_sessions.retain(|(id, _)| *id != session_id);
@@ -847,6 +889,8 @@ fn handle_sync_event(
         SyncEvent::UnlockPermissionChanged { .. } | SyncEvent::RemoteControlAllowedChanged { .. } => {}
         // Acted on by the input sharing (see input_share/).
         SyncEvent::InputSharingReady { .. } => {}
+        // `ControlState::observe_glide`'s.
+        SyncEvent::GlideAllowedChanged { .. } | SyncEvent::GlideLayoutReceived { .. } | SyncEvent::GlideLayoutAnswered { .. } => {}
         SyncEvent::NotificationReceived { peer_id, peer_name, notification } => {
             if control.admit_notification(&peer_id, &notification.app_id, &notification.app_name) {
                 phone_notifications.show(&peer_id, &peer_name, notification, commands.clone());
@@ -975,10 +1019,30 @@ fn prompt_pairing(peer: continuity_proto::DeviceInfo, code: String, commands: to
 }
 
 fn prompt_remote_control(peer_id: String, peer_name: String, commands: tokio::sync::mpsc::UnboundedSender<EngineCommand>) {
-    let body = format!("'{peer_name}' wants to control this device's keyboard, mouse, and screen. Allow it?");
-    ask("Continuity — Remote Control Request".to_string(), body, "Allow", "Deny", move |accept| {
+    let body = format!("'{peer_name}' wants to see this screen and use this computer's mouse and keyboard. Allow it?");
+    ask(format!("Let {peer_name} see and control this screen?"), body, "Allow", "Deny", move |accept| {
         let _ = commands.send(EngineCommand::RespondToRemoteControlRequest { peer_crypto_id: peer_id, accept });
     });
+}
+
+/// Asks whether a computer may come here with its keyboard and mouse. The
+/// yes covers Glide alone, and links the two layouts (see control/glide.rs).
+fn prompt_glide(peer_id: String, peer_name: String, commands: tokio::sync::mpsc::UnboundedSender<EngineCommand>) {
+    let body = format!(
+        "'{peer_name}' wants to use this computer with its keyboard and mouse, by moving the mouse off the edge of its screen. It could do anything here that you can, but won't see this screen. Your mouse can go over there the same way."
+    );
+    ask(format!("Use Glide with {peer_name}?"), body, "Allow", "Don't Allow", move |accept| {
+        let _ = commands.send(EngineCommand::RespondToGlideRequest { peer_crypto_id: peer_id, accept });
+    });
+}
+
+/// Notifies with `text` about a device, unless that was the last thing said
+/// about it.
+fn tell_once(told: &mut HashMap<String, String>, peer_id: String, text: String) {
+    if told.get(&peer_id) != Some(&text) {
+        notify(&text);
+        told.insert(peer_id, text);
+    }
 }
 
 /// A size the way people read it — "1.3 GB", "820 KB" — in the same

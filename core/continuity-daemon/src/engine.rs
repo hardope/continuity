@@ -529,7 +529,14 @@ struct SharedState {
     /// the middle of the handshake, while answering a remote-control
     /// request is just "look up the session id, send a reply" entirely
     /// within the command loop, nothing paused waiting on it.
-    pending_remote_control_requests: Mutex<HashMap<String, (String, bool)>>,
+    ///
+    /// By peer and whether the screen is asked for, each with its session
+    /// id: the two are different questions, so an answer to one never
+    /// settles the other — a yes to Glide isn't a yes to the screen, even if
+    /// the peer asked for that while the question was up.
+    pending_remote_control_requests: Mutex<HashMap<(String, bool), String>>,
+    /// `EngineCommand::SetGlideEnabled(false)`.
+    glide_off: AtomicBool,
     /// Peer ids the accept loop should route to `handle_screen_stream_connection`
     /// instead of the normal pairing/mesh path for their *next* inbound
     /// connection — populated right when this side becomes the
@@ -669,6 +676,8 @@ fn end_remote_control_session(state: &Arc<SharedState>, peer_crypto_id: &str, ro
         peer_name,
         session_id: session.session_id,
         reason,
+        role,
+        screen: session.screen,
     });
 }
 
@@ -1027,6 +1036,8 @@ fn accept_remote_control_session(state: &Arc<SharedState>, peer_crypto_id: Strin
             peer_name: state.trust_store.lock().unwrap().get(&peer_crypto_id).map(|d| d.name.clone()).unwrap_or_else(|| peer_crypto_id.clone()),
             session_id,
             reason: Some("already controlling another device".to_string()),
+            role: RemoteControlRole::Controlled,
+            screen: true,
         });
         return;
     }
@@ -1075,6 +1086,8 @@ fn accept_remote_control_session(state: &Arc<SharedState>, peer_crypto_id: Strin
             peer_name: state.trust_store.lock().unwrap().get(&peer_crypto_id).map(|d| d.name.clone()).unwrap_or_else(|| peer_crypto_id.clone()),
             session_id,
             reason: Some("couldn't find a network address to reach this device back on".to_string()),
+            role: RemoteControlRole::Controlled,
+            screen: true,
         });
     });
 }
@@ -1110,6 +1123,8 @@ fn start_controlled_session(
             peer_name: peer_name(),
             session_id,
             reason: Some("already controlling another device".to_string()),
+            role: RemoteControlRole::Controlled,
+            screen: true,
         });
         return;
     }
@@ -1132,6 +1147,8 @@ fn start_controlled_session(
             peer_name: peer_name(),
             session_id,
             reason: Some("couldn't start screen capture".to_string()),
+            role: RemoteControlRole::Controlled,
+            screen: true,
         });
         return;
     };
@@ -1191,16 +1208,16 @@ fn start_input_only_session(state: &Arc<SharedState>, peer_crypto_id: String, se
         // what injects input here.
         Some((false, stale)) => {
             state.remote_control_sessions.lock().unwrap().remove(&key);
-            state.emit(SyncEvent::RemoteControlSessionEnded { peer_id: peer_crypto_id.clone(), peer_name: peer_name(), session_id: stale, reason: None });
+            state.emit(SyncEvent::RemoteControlSessionEnded { peer_id: peer_crypto_id.clone(), peer_name: peer_name(), session_id: stale, reason: None, role: RemoteControlRole::Controlled, screen: false });
         }
         None => {}
     }
     if !has_input_only_controlled(state) {
         if let Err(why) = state.remote_control.start_input_only() {
-            let reason = format!("{} can't share its keyboard and mouse: {why}", state.my_device.name);
+            let reason = format!("{} can't use Glide: {why}", state.my_device.name);
             let _ = tx.send(Message::RemoteControlEnded { session_id: session_id.clone(), reason: Some(reason.clone()) });
             let _ = tx.send(Message::RemoteControlResponse { session_id: session_id.clone(), accepted: false, screen_size: None });
-            state.emit(SyncEvent::RemoteControlSessionEnded { peer_id: peer_crypto_id.clone(), peer_name: peer_name(), session_id, reason: Some(reason) });
+            state.emit(SyncEvent::RemoteControlSessionEnded { peer_id: peer_crypto_id.clone(), peer_name: peer_name(), session_id, reason: Some(reason), role: RemoteControlRole::Controlled, screen: false });
             return;
         }
     }
@@ -1263,7 +1280,7 @@ fn spawn_input_only_watcher(state: &Arc<SharedState>) {
                 continue;
             }
             if let Some(why) = state.remote_control.input_only_failure() {
-                let reason = format!("{} can't share its keyboard and mouse: {why}", state.my_device.name);
+                let reason = format!("{} can't use Glide: {why}", state.my_device.name);
                 tracing::warn!("{reason}");
                 for peer in peers {
                     end_remote_control_session(&state, &peer, RemoteControlRole::Controlled, Some(reason.clone()), true);
@@ -1437,6 +1454,7 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
         remote_control_sessions: Mutex::new(HashMap::new()),
         input_only_watcher: AtomicBool::new(false),
         pending_remote_control_requests: Mutex::new(HashMap::new()),
+        glide_off: AtomicBool::new(false),
         pending_screen_stream_peers: Mutex::new(HashSet::new()),
         remote_control_stream_handles: Mutex::new(HashMap::new()),
         events_tx,
@@ -1882,30 +1900,45 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
                         let _ = tx.send(Message::RemoteControlRequest { session_id, screen });
                     }
                     EngineCommand::RespondToRemoteControlRequest { peer_crypto_id, accept } => {
-                        let Some((session_id, screen)) = state.pending_remote_control_requests.lock().unwrap().remove(&peer_crypto_id) else {
-                            continue;
-                        };
-                        let Some(tx) = state.peer_senders.lock().unwrap().get(&peer_crypto_id).cloned() else {
-                            continue;
-                        };
-
-                        if !accept {
-                            let _ = tx.send(Message::RemoteControlResponse { session_id, accepted: false, screen_size: None });
-                            continue;
-                        }
-
-                        // A human just said yes to this specific peer —
-                        // remember it so a *future* request from the same
-                        // peer skips this prompt entirely (see
-                        // `accept_remote_control_session`'s call site in
-                        // the accept loop below, and
-                        // `TrustStore::allow_remote_control`'s doc comment
-                        // for the security tradeoff this accepts).
-                        if let Err(e) = state.trust_store.lock().unwrap().allow_remote_control(&peer_crypto_id) {
-                            tracing::warn!("couldn't persist remote-control trust for '{peer_crypto_id}': {e}");
+                        answer_remote_control_request(&state, peer_crypto_id, accept, true);
+                    }
+                    EngineCommand::RespondToGlideRequest { peer_crypto_id, accept } => {
+                        answer_remote_control_request(&state, peer_crypto_id, accept, false);
+                    }
+                    EngineCommand::SetGlideAllowed { peer_crypto_id, allowed } => {
+                        if let Err(e) = state.trust_store.lock().unwrap().set_glide_allowed(&peer_crypto_id, allowed) {
+                            tracing::warn!("couldn't persist the Glide permission for '{peer_crypto_id}': {e}");
+                            state.emit(SyncEvent::Error(format!("Couldn't save the Glide setting: {e}")));
                         }
                         emit_remote_control_allowed(&state, &peer_crypto_id);
-                        accept_remote_control_session(&state, peer_crypto_id, session_id, screen);
+                        if state.trust_store.lock().unwrap().is_glide_allowed(&peer_crypto_id) {
+                            announce_input_sharing_ready(&state, Some(&peer_crypto_id));
+                        } else {
+                            end_glide_session_here(&state, &peer_crypto_id, Some(format!("{} doesn't allow this computer to use Glide", state.my_device.name)));
+                        }
+                    }
+                    EngineCommand::SetGlideEnabled(enabled) => {
+                        let was_off = state.glide_off.swap(!enabled, Ordering::SeqCst);
+                        if !enabled {
+                            let peers: Vec<String> = state.remote_control_sessions.lock().unwrap().keys().map(|(peer, _)| peer.clone()).collect();
+                            for peer in peers {
+                                end_glide_session_here(&state, &peer, Some(glide_off_reason(&state)));
+                            }
+                        } else if was_off {
+                            announce_input_sharing_ready(&state, None);
+                        }
+                    }
+                    EngineCommand::SendGlideHome => {
+                        let peers: Vec<String> = state.remote_control_sessions.lock().unwrap().keys().map(|(peer, _)| peer.clone()).collect();
+                        for peer in peers {
+                            end_glide_session_here(&state, &peer, None);
+                        }
+                    }
+                    EngineCommand::SendGlideLayout { peer_crypto_id, edge, changed_at } => {
+                        send_if_version(&state, &peer_crypto_id, GLIDE_LAYOUT_VERSION, Message::GlideLayout { edge, changed_at });
+                    }
+                    EngineCommand::AnswerGlideLayout { peer_crypto_id, changed_at, outcome } => {
+                        send_if_version(&state, &peer_crypto_id, GLIDE_LAYOUT_VERSION, Message::GlideLayoutAnswer { changed_at, outcome });
                     }
                     EngineCommand::SendInputEvent { peer_crypto_id, event } => {
                         let valid_controlling_session = state
@@ -1969,13 +2002,7 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
                     EngineCommand::NotificationGone { key } => notifications::gone(&state, &key),
                     EngineCommand::DismissNotification { peer_crypto_id, key } => notifications::dismiss(&state, &peer_crypto_id, key),
                     EngineCommand::AnnounceInputSharingReady { peer_crypto_id } => {
-                        let versions = state.peer_protocol_versions.lock().unwrap().clone();
-                        for (peer_id, tx) in state.peer_senders.lock().unwrap().iter() {
-                            let meant = peer_crypto_id.as_ref().map_or(true, |id| id == peer_id);
-                            if meant && versions.get(peer_id).is_some_and(|v| *v >= INPUT_SHARING_READY_VERSION) {
-                                let _ = tx.send(Message::InputSharingReady);
-                            }
-                        }
+                        announce_input_sharing_ready(&state, peer_crypto_id.as_deref());
                     }
                     EngineCommand::SetSendNotifications { peer_crypto_id, send } => notifications::set_send(&state, &peer_crypto_id, send),
                     EngineCommand::SetShowNotifications { peer_crypto_id, show } => notifications::set_show(&state, &peer_crypto_id, show),
@@ -2018,17 +2045,99 @@ pub async fn start(config: EngineConfig) -> anyhow::Result<EngineHandle> {
 /// The first protocol version that knows `Message::InputSharingReady`.
 const INPUT_SHARING_READY_VERSION: u32 = 5;
 
+/// The first protocol version that knows `Message::GlideLayout`.
+const GLIDE_LAYOUT_VERSION: u32 = 6;
+
+/// Sends `message` to a connected peer whose protocol has it.
+fn send_if_version(state: &SharedState, peer_id: &str, version: u32, message: Message) {
+    if state.peer_protocol_versions.lock().unwrap().get(peer_id).is_some_and(|v| *v >= version) {
+        if let Some(tx) = state.peer_senders.lock().unwrap().get(peer_id) {
+            let _ = tx.send(message);
+        }
+    }
+}
+
+/// Tells one connected peer, or all of them, that this device would now
+/// take their keyboard and mouse.
+fn announce_input_sharing_ready(state: &SharedState, peer_id: Option<&str>) {
+    let peers: Vec<String> = state.peer_senders.lock().unwrap().keys().filter(|id| peer_id.map_or(true, |only| only == id.as_str())).cloned().collect();
+    for peer in peers {
+        send_if_version(state, &peer, INPUT_SHARING_READY_VERSION, Message::InputSharingReady);
+    }
+}
+
+fn glide_off_reason(state: &SharedState) -> String {
+    format!("Glide is turned off on {}", state.my_device.name)
+}
+
+/// Ends the session in which `peer_id` uses this device with its keyboard
+/// and mouse, if it has one. One with the screen is left alone.
+fn end_glide_session_here(state: &Arc<SharedState>, peer_id: &str, reason: Option<String>) {
+    let key = (peer_id.to_string(), RemoteControlRole::Controlled);
+    if state.remote_control_sessions.lock().unwrap().get(&key).is_some_and(|s| !s.screen) {
+        end_remote_control_session(state, peer_id, RemoteControlRole::Controlled, reason, true);
+    }
+}
+
+/// The local user's answer to a peer's request. `to_screen`: the question
+/// was about controlling this device altogether, which settles a request
+/// for its screen first, and else one for the keyboard and mouse; otherwise
+/// it was about those alone, and only settles that.
+///
+/// A yes is remembered, so the peer's next request is accepted unasked (see
+/// `TrustStore::allow_remote_control`) — but only for what was asked: a
+/// request for the keyboard and mouse never grants the screen. A device that
+/// has no screen to offer (a phone) keeps its one permission.
+fn answer_remote_control_request(state: &Arc<SharedState>, peer_crypto_id: String, accept: bool, to_screen: bool) {
+    let (session_id, screen) = {
+        let mut pending = state.pending_remote_control_requests.lock().unwrap();
+        let screen_request = if to_screen { pending.remove(&(peer_crypto_id.clone(), true)) } else { None };
+        match screen_request {
+            Some(session_id) => (session_id, true),
+            None => match pending.remove(&(peer_crypto_id.clone(), false)) {
+                Some(session_id) => (session_id, false),
+                None => return,
+            },
+        }
+    };
+    let Some(tx) = state.peer_senders.lock().unwrap().get(&peer_crypto_id).cloned() else { return };
+    if !accept {
+        let _ = tx.send(Message::RemoteControlResponse { session_id, accepted: false, screen_size: None });
+        return;
+    }
+    let saved = {
+        let mut trust_store = state.trust_store.lock().unwrap();
+        if screen || !state.remote_control.can_show_screen() {
+            trust_store.allow_remote_control(&peer_crypto_id)
+        } else {
+            trust_store.set_glide_allowed(&peer_crypto_id, true)
+        }
+    };
+    if let Err(e) = saved {
+        tracing::warn!("couldn't persist remote-control trust for '{peer_crypto_id}': {e}");
+    }
+    emit_remote_control_allowed(state, &peer_crypto_id);
+    if !screen && state.glide_off.load(Ordering::SeqCst) {
+        // Turned off while the question was up.
+        let _ = tx.send(Message::RemoteControlEnded { session_id: session_id.clone(), reason: Some(glide_off_reason(state)) });
+        let _ = tx.send(Message::RemoteControlResponse { session_id, accepted: false, screen_size: None });
+        return;
+    }
+    accept_remote_control_session(state, peer_crypto_id, session_id, screen);
+}
+
 /// Reports whether a paired peer may control this device without asking.
 fn emit_remote_control_allowed(state: &SharedState, peer_id: &str) {
     if !state.remote_control.is_available() {
         return;
     }
-    let (peer_name, allowed) = {
+    let (peer_name, allowed, glide) = {
         let trust_store = state.trust_store.lock().unwrap();
         let Some(device) = trust_store.get(peer_id) else { return };
-        (device.name.clone(), trust_store.is_remote_control_allowed(peer_id))
+        (device.name.clone(), trust_store.is_remote_control_allowed(peer_id), trust_store.is_glide_allowed(peer_id))
     };
     state.emit(SyncEvent::RemoteControlAllowedChanged { peer_id: peer_id.to_string(), peer_name, allowed });
+    state.emit(SyncEvent::GlideAllowedChanged { peer_id: peer_id.to_string(), allowed: glide });
 }
 
 /// Tells the shell about every peer already allowed to unlock this device,
@@ -2328,6 +2437,15 @@ async fn handle_connection_inner(
         .unwrap()
         .insert(peer_crypto_id.to_string(), tx.clone());
     notifications::on_connected(state, &peer.id);
+    // A peer turned away before asks again only when told it can, and that
+    // may have changed while it was away.
+    let welcome = state.remote_control.is_available()
+        && !state.glide_off.load(Ordering::SeqCst)
+        && state.remote_control.input_only_blocked().is_none()
+        && state.trust_store.lock().unwrap().is_glide_allowed(&peer.id);
+    if welcome {
+        announce_input_sharing_ready(state, Some(&peer.id));
+    }
     // After `peer_senders` has the entry — a stalled v3 transfer woken by
     // this looks it up straight away to re-offer.
     state.peer_connected.notify_waiters();
@@ -2550,9 +2668,14 @@ async fn handle_connection_inner(
                         }
                         continue;
                     }
+                    if !screen && state.glide_off.load(Ordering::SeqCst) {
+                        let _ = tx.send(Message::RemoteControlEnded { session_id: session_id.clone(), reason: Some(glide_off_reason(state)) });
+                        let _ = tx.send(Message::RemoteControlResponse { session_id, accepted: false, screen_size: None });
+                        continue;
+                    }
                     if let Some(why) = state.remote_control.input_only_blocked().filter(|_| !screen) {
                         if let Some(tx) = state.peer_senders.lock().unwrap().get(&peer.id) {
-                            let reason = format!("{} can't take a keyboard and mouse: {why}", state.my_device.name);
+                            let reason = format!("{} can't use Glide: {why}", state.my_device.name);
                             let _ = tx.send(Message::RemoteControlEnded { session_id: session_id.clone(), reason: Some(reason) });
                             let _ = tx.send(Message::RemoteControlResponse { session_id, accepted: false, screen_size: None });
                         }
@@ -2564,15 +2687,21 @@ async fn handle_connection_inner(
                     // prompt and accept straight away, the same way a
                     // reconnect from an already-paired device skips
                     // re-pairing instead of asking again every time.
-                    if state.trust_store.lock().unwrap().is_remote_control_allowed(&peer.id) {
+                    // Glide, without the screen, has a yes of its own.
+                    let allowed = {
+                        let trust_store = state.trust_store.lock().unwrap();
+                        if screen { trust_store.is_remote_control_allowed(&peer.id) } else { trust_store.is_glide_allowed(&peer.id) }
+                    };
+                    if allowed {
                         accept_remote_control_session(state, peer.id.clone(), session_id, screen);
                         continue;
                     }
-                    state.pending_remote_control_requests.lock().unwrap().insert(peer.id.clone(), (session_id.clone(), screen));
+                    state.pending_remote_control_requests.lock().unwrap().insert((peer.id.clone(), screen), session_id.clone());
                     state.emit(SyncEvent::RemoteControlRequested {
                         peer_id: peer.id.clone(),
                         peer_name: peer.name.clone(),
                         session_id,
+                        screen,
                     });
                 }
                 Ok(Message::RemoteControlResponse { session_id, accepted, screen_size }) => {
@@ -2587,8 +2716,8 @@ async fn handle_connection_inner(
                         continue;
                     }
                     if !accepted {
-                        state.remote_control_sessions.lock().unwrap().remove(&key);
-                        state.emit(SyncEvent::RemoteControlDeclined { peer_id: peer.id.clone(), peer_name: peer.name.clone() });
+                        let screen = state.remote_control_sessions.lock().unwrap().remove(&key).is_some_and(|s| s.screen);
+                        state.emit(SyncEvent::RemoteControlDeclined { peer_id: peer.id.clone(), peer_name: peer.name.clone(), screen });
                         continue;
                     }
                     let screen = {
@@ -2692,6 +2821,13 @@ async fn handle_connection_inner(
                     });
                 }
                 Ok(Message::InputSharingReady) => state.emit(SyncEvent::InputSharingReady { peer_id: peer.id.clone() }),
+                Ok(Message::GlideLayout { edge, changed_at }) => {
+                    let allowed = state.trust_store.lock().unwrap().is_glide_allowed(&peer.id);
+                    state.emit(SyncEvent::GlideLayoutReceived { peer_id: peer.id.clone(), edge, changed_at, allowed });
+                }
+                Ok(Message::GlideLayoutAnswer { changed_at, outcome }) => {
+                    state.emit(SyncEvent::GlideLayoutAnswered { peer_id: peer.id.clone(), changed_at, outcome });
+                }
                 Ok(Message::NotificationPreference { show }) => notifications::on_preference(state, &peer.id, show),
                 Ok(Message::NotificationPosted { notification }) => notifications::on_posted(state, &peer, notification),
                 Ok(Message::NotificationRemoved { key }) => state.emit(SyncEvent::NotificationRemoved { peer_id: peer.id.clone(), key }),

@@ -18,7 +18,7 @@ use continuity_daemon::{
     ClipboardBackend, EngineCommand, EngineConfig, EngineHandle, MediaController, NoopMediaController, RemoteControlHost,
     RemoteControlRole, SyncEvent,
 };
-use continuity_proto::{InputEventKind, ScreenEdge, ScreenSize};
+use continuity_proto::{GlideLayoutOutcome, InputEventKind, ScreenEdge, ScreenSize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -822,7 +822,7 @@ async fn a_host_that_stops_injecting_ends_its_sharing_sessions_with_why() {
             Some(_) = b.events.recv() => {}
         }
     };
-    assert!(reason.as_deref().is_some_and(|reason| reason.contains("FailB can't share its keyboard and mouse: the desktop said no")), "{reason:?}");
+    assert!(reason.as_deref().is_some_and(|reason| reason.contains("FailB can't use Glide: the desktop said no")), "{reason:?}");
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(b_host.stopped.load(Ordering::Relaxed), "the last sharing session gone, the host stopped too");
     a.shutdown();
@@ -882,7 +882,7 @@ async fn a_phone_takes_input_once_turned_on_but_never_shows_its_screen() {
     a.send_command(request(false));
     let ended = next_of_a(&mut a, &mut b, "why the phone won't", false, |ev| matches!(ev, SyncEvent::RemoteControlSessionEnded { .. })).await;
     let SyncEvent::RemoteControlSessionEnded { reason, .. } = ended else { unreachable!() };
-    assert_eq!(reason.as_deref(), Some("Phone can't take a keyboard and mouse: turn it on there"));
+    assert_eq!(reason.as_deref(), Some("Phone can't use Glide: turn it on there"));
 
     // Turned on: A is told, and asks again.
     phone.on.store(true, Ordering::Relaxed);
@@ -895,6 +895,86 @@ async fn a_phone_takes_input_once_turned_on_but_never_shows_its_screen() {
 
     a.send_command(request(false));
     next_of_a(&mut a, &mut b, "the session", true, |ev| matches!(ev, SyncEvent::RemoteControlSessionStarted { screen: false, .. })).await;
+
+    a.shutdown();
+    b.shutdown();
+}
+
+/// Glide has a yes of its own. Allowing it starts the session, is remembered
+/// without asking again, and never lets the same device see the screen —
+/// even when it asks for that while the question about Glide is still up.
+/// Turning it off ends the session with a reason, turning it on invites the
+/// other device back, and the layouts travel both ways.
+#[tokio::test]
+async fn glide_is_allowed_apart_from_the_screen_and_can_be_turned_off() {
+    let (a_identity, b_identity) = (Identity::generate(), Identity::generate());
+    let (a_id, b_id) = (a_identity.device_id(), b_identity.device_id());
+    let mut a = make_engine("GlideA", a_identity, &b_id, "GlideB", Arc::new(FakeRemoteControlHost::default())).await.expect("start engine A");
+    let mut b = make_engine("GlideB", b_identity, &a_id, "GlideA", Arc::new(FakeRemoteControlHost::default())).await.expect("start engine B");
+    connect_both(&mut a, &mut b).await;
+    let request = |screen| EngineCommand::RequestRemoteControl { peer_crypto_id: b_id.clone(), screen };
+    async fn next(engine: &mut EngineHandle, what: &str, wanted: impl Fn(&SyncEvent) -> bool) -> SyncEvent {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let event = engine.events.recv().await.expect("engine running");
+                if wanted(&event) {
+                    return event;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("never saw {what}"))
+    }
+
+    // Not allowed yet: the layout arrives, marked so.
+    a.send_command(EngineCommand::SendGlideLayout { peer_crypto_id: b_id.clone(), edge: Some(ScreenEdge::Right), changed_at: 5 });
+    next(&mut b, "the layout, not allowed", |ev| {
+        matches!(ev, SyncEvent::GlideLayoutReceived { edge: Some(ScreenEdge::Right), changed_at: 5, allowed: false, .. })
+    })
+    .await;
+
+    // Glide asked for, then the screen; only Glide is said yes to.
+    a.send_command(request(false));
+    next(&mut b, "the Glide question", |ev| matches!(ev, SyncEvent::RemoteControlRequested { screen: false, .. })).await;
+    a.send_command(request(true));
+    next(&mut b, "the screen question", |ev| matches!(ev, SyncEvent::RemoteControlRequested { screen: true, .. })).await;
+    b.send_command(EngineCommand::RespondToGlideRequest { peer_crypto_id: a_id.clone(), accept: true });
+    next(&mut b, "Glide allowed", |ev| matches!(ev, SyncEvent::GlideAllowedChanged { allowed: true, .. })).await;
+    b.send_command(EngineCommand::RespondToRemoteControlRequest { peer_crypto_id: a_id.clone(), accept: false });
+    let declined = next(&mut a, "the screen declined", |ev| {
+        matches!(ev, SyncEvent::RemoteControlDeclined { .. } | SyncEvent::RemoteControlSessionStarted { .. })
+    })
+    .await;
+    assert!(matches!(declined, SyncEvent::RemoteControlDeclined { screen: true, .. }), "{declined:?}");
+
+    // Remembered: no question this time, and the screen still asks.
+    a.send_command(request(false));
+    next(&mut a, "the remembered yes", |ev| matches!(ev, SyncEvent::RemoteControlSessionStarted { screen: false, .. })).await;
+    a.send_command(EngineCommand::SendGlideLayout { peer_crypto_id: b_id.clone(), edge: None, changed_at: 6 });
+    next(&mut b, "the layout, allowed, unasked", |ev| {
+        assert!(!matches!(ev, SyncEvent::RemoteControlRequested { .. }), "asked again");
+        matches!(ev, SyncEvent::GlideLayoutReceived { edge: None, changed_at: 6, allowed: true, .. })
+    })
+    .await;
+    b.send_command(EngineCommand::AnswerGlideLayout { peer_crypto_id: a_id.clone(), changed_at: 6, outcome: GlideLayoutOutcome::Linked });
+    next(&mut a, "the answer", |ev| matches!(ev, SyncEvent::GlideLayoutAnswered { changed_at: 6, outcome: GlideLayoutOutcome::Linked, .. })).await;
+
+    // Off: the session ends with why, and a new request isn't put to anyone.
+    b.send_command(EngineCommand::SetGlideEnabled(false));
+    let why = |ev: &SyncEvent| matches!(ev, SyncEvent::RemoteControlSessionEnded { reason: Some(reason), screen: false, .. } if reason == "Glide is turned off on GlideB");
+    next(&mut a, "why it ended", why).await;
+    a.send_command(request(false));
+    next(&mut a, "why it can't start", why).await;
+    b.send_command(EngineCommand::SetGlideEnabled(true));
+    next(&mut a, "the invitation back", |ev| matches!(ev, SyncEvent::InputSharingReady { .. })).await;
+
+    // No longer allowed: ended, and asked about again.
+    a.send_command(request(false));
+    next(&mut a, "the session back", |ev| matches!(ev, SyncEvent::RemoteControlSessionStarted { screen: false, .. })).await;
+    b.send_command(EngineCommand::SetGlideAllowed { peer_crypto_id: a_id.clone(), allowed: false });
+    next(&mut a, "the session ended", |ev| matches!(ev, SyncEvent::RemoteControlSessionEnded { reason: Some(_), .. })).await;
+    a.send_command(request(false));
+    next(&mut b, "the question again", |ev| matches!(ev, SyncEvent::RemoteControlRequested { screen: false, .. })).await;
 
     a.shutdown();
     b.shutdown();

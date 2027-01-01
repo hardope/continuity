@@ -371,10 +371,11 @@ impl From<FfiMouseButton> for continuity_proto::MouseButton {
     }
 }
 
-impl From<continuity_daemon::SyncEvent> for FfiSyncEvent {
-    fn from(event: continuity_daemon::SyncEvent) -> Self {
+impl FfiSyncEvent {
+    /// `None` for an event only a computer has a use for.
+    fn from_engine(event: continuity_daemon::SyncEvent) -> Option<Self> {
         use continuity_daemon::SyncEvent as E;
-        match event {
+        Some(match event {
             E::Listening { port } => FfiSyncEvent::Listening { port },
             E::PairingRequested { peer, code } => FfiSyncEvent::PairingRequested { peer: peer.into(), code },
             E::Paired { peer } => FfiSyncEvent::Paired { peer: peer.into() },
@@ -416,7 +417,7 @@ impl From<continuity_daemon::SyncEvent> for FfiSyncEvent {
             E::WasRevoked { peer_id, peer_name } => FfiSyncEvent::WasRevoked { peer_id, peer_name },
             E::RevokedByPeer { peer_id, peer_name } => FfiSyncEvent::RevokedByPeer { peer_id, peer_name },
             E::RemoteControlRequested { peer_id, peer_name, .. } => FfiSyncEvent::RemoteControlRequested { peer_id, peer_name },
-            E::RemoteControlDeclined { peer_id, peer_name } => FfiSyncEvent::RemoteControlDeclined { peer_id, peer_name },
+            E::RemoteControlDeclined { peer_id, peer_name, .. } => FfiSyncEvent::RemoteControlDeclined { peer_id, peer_name },
             E::RemoteControlSessionStarted { peer_id, peer_name, session_id, role, screen, .. } => {
                 FfiSyncEvent::RemoteControlSessionStarted { peer_id, peer_name, session_id, role: role.into(), screen }
             }
@@ -429,7 +430,7 @@ impl From<continuity_daemon::SyncEvent> for FfiSyncEvent {
                 };
                 FfiSyncEvent::PointerReachedEdge { peer_id, edge: edge.to_string(), position }
             }
-            E::RemoteControlSessionEnded { peer_id, peer_name, session_id, reason } => {
+            E::RemoteControlSessionEnded { peer_id, peer_name, session_id, reason, .. } => {
                 FfiSyncEvent::RemoteControlSessionEnded { peer_id, peer_name, session_id, reason }
             }
             E::ScreenFrameReceived { peer_id, frame, .. } => FfiSyncEvent::ScreenFrameReceived { peer_id, frame },
@@ -454,7 +455,10 @@ impl From<continuity_daemon::SyncEvent> for FfiSyncEvent {
                 FfiSyncEvent::RemoteControlAllowedChanged { peer_id, peer_name, allowed }
             }
             E::InputSharingReady { peer_id } => FfiSyncEvent::InputSharingReady { peer_id },
-        }
+            // Glide's layout is between computers, and a phone's own
+            // permission for it is `RemoteControlAllowedChanged`.
+            E::GlideAllowedChanged { .. } | E::GlideLayoutReceived { .. } | E::GlideLayoutAnswered { .. } => return None,
+        })
     }
 }
 
@@ -782,15 +786,20 @@ async fn forward_events(
     use continuity_daemon::SyncEvent;
     while let Some(event) = events.recv().await {
         let mut pending_frame = None;
+        let hand_over = |event: SyncEvent| {
+            if let Some(event) = FfiSyncEvent::from_engine(event) {
+                listener.on_event(event);
+            }
+        };
         let deliver = |event: SyncEvent, pending_frame: &mut Option<SyncEvent>| {
             if matches!(event, SyncEvent::ScreenFrameReceived { .. }) {
                 // Replaces an older frame nobody has seen yet.
                 *pending_frame = Some(event);
             } else {
                 if let Some(frame) = pending_frame.take() {
-                    listener.on_event(frame.into());
+                    hand_over(frame);
                 }
-                listener.on_event(event.into());
+                hand_over(event);
             }
         };
         deliver(event, &mut pending_frame);
@@ -800,7 +809,7 @@ async fn forward_events(
             deliver(next, &mut pending_frame);
         }
         if let Some(frame) = pending_frame {
-            listener.on_event(frame.into());
+            hand_over(frame);
         }
     }
 }

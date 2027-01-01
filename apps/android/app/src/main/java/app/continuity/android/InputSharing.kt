@@ -124,9 +124,9 @@ class AndroidInputReceiver(private val context: Context) : InputReceiver {
         get() = InputControlService.instance?.takeIf { InputSharing.enabled.value }
 
     override fun blocked(): String? = when {
-        !InputSharing.enabled.value -> "turn on Keyboard and mouse in Continuity's menu there first."
+        !InputSharing.enabled.value -> "turn on Glide in Continuity's menu there first."
         InputControlService.instance == null ->
-            "it needs Android's accessibility permission. Open Keyboard and mouse in Continuity's menu there."
+            "it needs Android's accessibility permission. Open Glide in Continuity's menu there."
         else -> null
     }
 

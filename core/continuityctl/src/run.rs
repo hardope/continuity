@@ -163,6 +163,7 @@ fn handle_event(event: SyncEvent, cli_state: &CliState) {
             println!("'{peer_name}' asked to {action:?} this device's screen ({outcome:?} — this CLI can't do either)");
         }
         SyncEvent::UnlockPermissionChanged { .. } | SyncEvent::RemoteControlAllowedChanged { .. } | SyncEvent::InputSharingReady { .. } => {}
+        SyncEvent::GlideAllowedChanged { .. } | SyncEvent::GlideLayoutReceived { .. } | SyncEvent::GlideLayoutAnswered { .. } => {}
         SyncEvent::NotificationReceived { peer_name, notification, .. } => {
             println!("notification from '{peer_name}' ({}): {}", notification.app_name, notification.text.as_deref().unwrap_or("(hidden)"));
         }

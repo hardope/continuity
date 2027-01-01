@@ -169,6 +169,57 @@ final class ControlClientTests: XCTestCase {
         server.stop()
     }
 
+    func testGlideFieldsDecodeAndANewerStateIsNotAnError() throws {
+        var json = try XCTUnwrap(String(data: fixture(), encoding: .utf8))
+        func decode() throws -> Status {
+            try XCTUnwrap(Envelope.decode(Data(json.utf8)).status)
+        }
+        let status = try decode()
+        XCTAssertEqual(status.glideEnabled, true)
+        XCTAssertNil(status.glideProblem)
+        XCTAssertEqual(status.glideSetupSeen, true)
+        XCTAssertEqual(status.devices[0].glideState, .blocked)
+        XCTAssertEqual(status.devices[0].glideAllowed, true)
+        XCTAssertNotNil(status.devices[0].glideDetail)
+        XCTAssertNil(status.devices[1].glideState)
+        json = json.replacingOccurrences(of: "\"glide_state\": \"blocked\"", with: "\"glide_state\": \"levitating\"")
+        XCTAssertEqual(try decode().devices[0].glideState, .unknown)
+    }
+
+    func testTheMapLandsADropOnTheNearestSideOrNone() {
+        for width: CGFloat in [360, 520, 900] {
+            let map = GlideMapLayout(width: width, waiting: 5)
+            for edge in ScreenEdge.allCases {
+                let side = map.side(edge)
+                XCTAssertEqual(map.side(near: CGPoint(x: side.midX, y: side.midY)), edge)
+                XCTAssertFalse(side.intersects(map.here), "\(edge) at \(width)")
+                XCTAssertTrue(side.minX >= 0 && side.maxX <= width && side.minY >= 0, "\(edge) at \(width)")
+            }
+            for index in 0..<5 {
+                let chip = map.tray(index)
+                XCTAssertNil(map.side(near: CGPoint(x: chip.midX, y: chip.midY)), "let go off the desk")
+                XCTAssertLessThanOrEqual(chip.maxY, map.height)
+            }
+        }
+    }
+
+    @MainActor
+    func testPlacingOnATakenSideTradesPlacesAtOnce() {
+        func device(_ id: String, _ edge: ScreenEdge?) -> PairedDevice {
+            PairedDevice(id: id, name: id, platform: .linux, connected: true, pairedAtUnix: 0, remoteControlAllowed: false, unlockAllowed: false, sharedEdge: edge)
+        }
+        let status = Status(
+            device: ThisDevice(name: "Mac", id: "m", platform: .macOS, version: "1"), paused: false,
+            devices: [device("a", .left), device("b", .right), device("c", nil)], nearby: [],
+            receivedFilesDir: "/", canBeControlled: true, canBeUnlocked: false, canShareInput: true
+        )
+        let model = SettingsModel(preview: status, selection: .glide)
+        model.setSharedEdge(status.devices[0], .right)
+        XCTAssertEqual(model.status?.devices.map(\.sharedEdge), [.right, .left, nil])
+        model.setSharedEdge(status.devices[2], .right)
+        XCTAssertEqual(model.status?.devices.map(\.sharedEdge), [nil, .left, .right])
+    }
+
     /// The window's new requests, as continuityd's `ControlOp` reads them
     /// (`requests_parse_by_op` in core/continuityd/src/control.rs).
     @MainActor

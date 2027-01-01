@@ -90,7 +90,7 @@ private struct AppHeader: View {
                     .font(.title2.weight(.semibold))
                 Text("Version \(version)")
                     .foregroundStyle(.secondary)
-                Text("Clipboard, files and remote control between your devices — over your own network, with no account.")
+                Text("Clipboard, files, and one mouse and keyboard between your devices — over your own network, with no account.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -112,7 +112,7 @@ private struct PermissionsSection: View {
     private var privacyPage: String { macOS >= 13 ? "Privacy & Security" : "Security & Privacy → Privacy" }
 
     var body: some View {
-        PageSection(title: "Remote Control Permissions") {
+        PageSection(title: "Glide and Screen Control Permissions") {
             ForEach(Permission.allCases) { permission in
                 HStack(spacing: 12) {
                     Image(systemName: permission.symbol)
@@ -217,7 +217,7 @@ private struct ActivitySection: View {
             InfoRow(label: "Clipboard", value: "\(activity.clipboardSent) sent · \(activity.clipboardReceived) received")
             InfoRow(label: "Files sent", value: files(activity.filesSent, bytes: activity.bytesSent))
             InfoRow(label: "Files received", value: files(activity.filesReceived, bytes: activity.bytesReceived))
-            InfoRow(label: "Remote control sessions", value: "\(activity.remoteControlSessions)")
+            InfoRow(label: "Screen sessions", value: "\(activity.remoteControlSessions)")
             InfoRow(label: "Locked or unlocked from a phone", value: "\(activity.screenLocks)")
         } footer: {
             if let startedAtUnix {

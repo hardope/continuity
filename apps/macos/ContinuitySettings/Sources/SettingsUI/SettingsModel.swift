@@ -3,6 +3,7 @@ import Foundation
 
 public enum SidebarItem: Hashable {
     case thisDevice
+    case glide
     case device(String)
     case nearby(String)
 }
@@ -31,6 +32,8 @@ public final class SettingsModel: ObservableObject {
     /// The ⓘ panel: about Continuity, what it's done, the permissions remote
     /// control needs.
     @Published public var showingInfo = false
+
+    @Published public var showingGlideSetup = false
 
     private let client: ControlClient?
     private var watcher: LineConnection?
@@ -108,11 +111,39 @@ public final class SettingsModel: ObservableObject {
     }
 
     /// Places a computer at an edge of this screen for keyboard-and-mouse
-    /// sharing, or takes it away (`nil`). One computer per edge: continuityd
-    /// moves any other off it, and the next status shows that.
+    /// sharing, or takes it away (`nil`). One device per edge: one already
+    /// there trades places with it.
     public func setSharedEdge(_ device: PairedDevice, _ edge: ScreenEdge?) {
+        let before = self.device(device.id)?.sharedEdge
+        if let edge, let other = status?.devices.first(where: { $0.sharedEdge == edge && $0.id != device.id }) {
+            update(other.id) { $0.sharedEdge = before }
+        }
         update(device.id) { $0.sharedEdge = edge }
         perform(["op": "set_shared_edge", "device": device.id, "edge": edge?.rawValue as Any? ?? NSNull()])
+    }
+
+    public func setGlideEnabled(_ enabled: Bool) {
+        status?.glideEnabled = enabled
+        perform(["op": "set_glide_enabled", "enabled": enabled])
+    }
+
+    /// Whether `device` may come here with its keyboard and mouse without
+    /// asking. Never this screen: that's `setRemoteControlAllowed`.
+    public func setGlideAllowed(_ device: PairedDevice, _ allowed: Bool) {
+        update(device.id) { $0.glideAllowed = allowed }
+        perform(["op": "set_glide_allowed", "device": device.id, "allowed": allowed])
+    }
+
+    /// Asks a placed device again that said no, or couldn't.
+    public func askForGlide(_ device: PairedDevice) {
+        perform(["op": "ask_for_glide", "device": device.id])
+    }
+
+    /// The introduction was seen, or waved away: not shown by itself again.
+    public func glideSetupSeen() {
+        guard status?.glideSetupSeen != true else { return }
+        status?.glideSetupSeen = true
+        perform(["op": "glide_setup_seen"])
     }
 
     /// Pairs with a nearby device (both sides then show a code to compare),

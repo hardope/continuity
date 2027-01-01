@@ -149,7 +149,7 @@ internal fun HomeScreen(
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Keyboard and mouse") },
+                            text = { Text("Glide") },
                             leadingIcon = { Icon(Icons.Default.Mouse, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false

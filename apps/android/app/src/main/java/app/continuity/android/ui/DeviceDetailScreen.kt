@@ -255,9 +255,9 @@ private fun QuickActions(device: DeviceStatus, onSendFiles: () -> Unit, onUnlock
         add(DeviceAction(Icons.Default.FileUpload, "Send files", onSendFiles))
         if (device.supportsRemoteControl) {
             add(
-                DeviceAction(Icons.AutoMirrored.Filled.ScreenShare, "Control") {
+                DeviceAction(Icons.AutoMirrored.Filled.ScreenShare, "See screen") {
                     EngineHolder.engine?.requestRemoteControl(device.id)
-                    ContinuityStore.notice("Requesting remote control of '${device.name}' — accept on that device if it asks")
+                    ContinuityStore.notice("Opening the screen of '${device.name}' — allow it there if it asks")
                 },
             )
         }

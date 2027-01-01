@@ -326,6 +326,48 @@ html[data-platform="windows"] .switch input:checked + .track::after { background
 .tip svg { color: var(--muted); margin-top: 1px; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: 12.5px; }
 
+/* Glide: the desk, and the smaller picker on a device's page */
+.desk { position: relative; margin: 0 auto; touch-action: none; }
+.desk.off { opacity: 0.5; }
+.desk > * { position: absolute; }
+.screen, .side, .tile { display: flex; align-items: center; justify-content: center; border-radius: 9px; padding: 4px 8px; font-size: 13px; overflow: hidden; }
+.screen { flex-direction: column; background: #21549f; color: #fff; border: 3px solid rgba(0, 0, 0, 0.5); font-weight: 600; }
+.screen small { font-weight: 400; font-size: 12px; }
+.desk .screen { justify-content: flex-end; padding-bottom: 8px; } /* the pointer starts above the name */
+.desk.small .tile { padding: 4px 6px; }
+.desk.small .tile svg, .desk.small .screen small { display: none; }
+.side { background: none; border: 2px dashed var(--muted); color: var(--muted); }
+.side.taken { border: 1px solid var(--border); }
+.side.over { border-color: var(--accent); background: var(--selected); color: var(--accent); }
+.side:hover:not(:disabled) { background: var(--hover); }
+.tile { gap: 8px; background: var(--card); border: 1px solid var(--muted); text-align: left; }
+.tile.chosen { border: 3px solid var(--accent); }
+.desk .tile { cursor: grab; }
+.desk .tile.dragging { cursor: grabbing; z-index: 3; box-shadow: var(--shadow); }
+.tile .labels { min-width: 0; }
+.tile .labels span, .screen span, .screen small { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tile .state { font-size: 12px; color: var(--muted); }
+.tile .state::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--switch-off); }
+.tile .state.good::before { background: var(--ok); }
+.tile .state.attention::before { background: var(--warn); }
+.screen:focus-visible, .side:focus-visible, .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.desk .caption { font-size: 12.5px; color: var(--muted); }
+.crossing { z-index: 2; pointer-events: none; animation: crossing 4.6s ease-in-out infinite; }
+@keyframes crossing {
+  0%, 15%, 90%, 100% { transform: none; }
+  42%, 62% { transform: translate(var(--dx), var(--dy)); }
+}
+@media (prefers-reduced-motion: reduce) { .crossing { animation: none; transform: translate(calc(var(--dx) / 2), calc(var(--dy) / 2)); } }
+.setup { width: min(540px, 100%); min-height: 470px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.setup h3 { margin: 0; font-size: 20px; }
+.setup p { margin: 0; }
+.setup .middle { flex: 1; display: flex; align-items: center; justify-content: center; }
+.setup .buttons { align-self: stretch; justify-content: space-between; }
+.setup .screen, .setup .big { width: 190px; height: 116px; }
+.setup .big { display: flex; align-items: center; justify-content: center; padding: 8px; border-radius: 9px; border: 1px solid var(--muted); background: var(--bg); font-weight: 600; }
+.setup .here-now { outline: 3px solid var(--accent); outline-offset: -3px; }
+.key { display: inline-block; margin: 0 5px; padding: 15px 24px; border-radius: 10px; border: 1px solid var(--muted); background: var(--bg); }
+
 #toast {
   position: fixed;
   left: 50%;
@@ -369,6 +411,7 @@ const ICONS = {
   screen: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8"/><path d="m10 7.5 5 2.6-2.1.7-.8 2.1z"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   shield: '<path d="M12 3 4.5 6v5.5c0 4.7 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.8 7.5-9.5V6z"/>',
+  glide: '<path d="M9 5.5 20 10l-4.8 1.7L13 16.5z"/><path d="M3 8h3M2.5 12h5M3 16h6.5"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4.5V11h-6.5"/>',
   upload: '<path d="M12 15.5V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/>',
@@ -418,6 +461,13 @@ const state = {
   pairing: new Set(),
   dialog: null,
   infoOpen: false,
+  // The device chosen on the Glide page; its introduction while it's open,
+  // { step, device, edge, over, crossed }; and the tile being dragged,
+  // which holds back every re-render until it's let go.
+  glideChosen: null,
+  setup: null,
+  drag: null,
+  renderAfterDrag: false,
   // Transfer id → { bytes, time, rate }: the last sample of each transfer
   // under way, and how fast it's going (bytes a second, smoothed).
   rates: new Map(),
@@ -462,6 +512,8 @@ window.continuity = {
   hidden() {
     state.dialog = null;
     state.infoOpen = false;
+    state.setup = null;
+    state.drag = null;
     render();
   },
 };
@@ -541,7 +593,7 @@ function tip(iconName, text) {
 // ── Sidebar ────────────────────────────────────────────────────────────────
 
 // Pages that aren't about one device.
-const PAGES = ["this", "transfers"];
+const PAGES = ["this", "transfers", "glide"];
 
 function sidebarItem(kind, id, iconName, name, sub, online) {
   const selected = state.selection.kind === kind && (PAGES.includes(kind) || state.selection.id === id);
@@ -562,9 +614,19 @@ function transfersSummary(transfers) {
   return transfers.length > 0 ? `${transfers.length} recent` : "None yet";
 }
 
+// What the Glide entry says under its name.
+function glideSummary(status) {
+  if (!status.glide_enabled) return "Off";
+  const over = status.devices.find((d) => d.id === status.sharing_input_with);
+  if (over) return `On ${over.name} now`;
+  const placed = status.devices.filter((d) => d.shared_edge).length;
+  return placed === 0 ? "One mouse and keyboard" : `${placed} placed`;
+}
+
 function renderSidebar(status) {
   let html = sidebarItem("this", "", platformInfo(status.device.platform).icon, status.device.name, `This ${HERE}`, null);
   html += sidebarItem("transfers", "", "transfers", "Transfers", transfersSummary(status.transfers || []), null);
+  if (status.can_share_input) html += sidebarItem("glide", "", "glide", "Glide", glideSummary(status), null);
   html += `<div class="group-title">Paired devices</div>`;
   if (status.devices.length === 0) html += `<div class="none">None yet</div>`;
   for (const device of status.devices) {
@@ -611,15 +673,9 @@ function devicePage(status, device) {
   // can show another screen, and not while this one is controlling one
   // already (there's one viewer window).
   const canControl = status.can_control_others && !status.controlling_device && device.connected && COMPUTERS.includes(device.platform);
-  const control = canControl
-    ? `<button class="btn" data-action="control" data-id="${esc(device.id)}">${icon("screen", 16)}Control ${esc(device.name)}…</button>`
-    : "";
   let html =
     `<div class="card">${header(info.icon, device.connected ? "ok" : "off", device.name, `${info.name} · ${device.connected ? "connected" : "not connected"}`)}
-      <div class="actions"><button class="btn primary" data-action="send-files" data-id="${esc(device.id)}" ${device.connected ? "" : "disabled"}>${icon("send", 16)}Send files…</button>${control}${connection}</div></div>`;
-  if (canControl) {
-    html += `<div class="footer">${esc(`${device.name} will ask whoever's there first, unless it already trusts this ${HERE}.`)}</div>`;
-  }
+      <div class="actions"><button class="btn primary" data-action="send-files" data-id="${esc(device.id)}" ${device.connected ? "" : "disabled"}>${icon("send", 16)}Send files…</button>${connection}</div></div>`;
   // Its files on their way, where Send files… was clicked — and the last
   // few that finished. (Transfers carry the device's name, as on Android.)
   const theirs = (status.transfers || []).filter((t) => t.peer_name === device.name);
@@ -628,30 +684,38 @@ function devicePage(status, device) {
   if (moving.length + finished.length > 0) {
     html += section("Transfers", moving.concat(finished).map(transferRow).join(""), `<button class="btn link" data-action="select" data-kind="transfers">All transfers</button>`);
   }
+  const canGlide = status.can_share_input && TAKES_INPUT.includes(device.platform);
+  let use = "";
+  if (canGlide) {
+    use += `<div class="row" style="display:block"><span class="title">Glide</span><span class="detail">When it's next to you: this ${HERE}'s mouse and keyboard, on its screen. Click the side it's on.</span>
+      <div style="margin:14px 0 6px">${glidePicker(status, device, device.shared_edge, "glide-place")}</div></div>`;
+    if (device.shared_edge) use += glideRow(status, device);
+  }
+  if (canControl) {
+    use += buttonRow(
+      "See its screen",
+      `When it's somewhere else: its screen in a window here. It asks whoever's there first, unless it already lets this ${HERE} in.`,
+      `<button class="btn" data-action="control" data-id="${esc(device.id)}">${icon("screen", 16)}Open screen…</button>`
+    );
+  }
+  if (use) html += section(`Use ${device.name} from this ${HERE}`, use);
+  let here = "";
+  if (canGlide && device.platform !== "android") {
+    const detail = device.remote_control_allowed
+      ? `Included in seeing and controlling this ${HERE}, below.`
+      : "Its mouse and keyboard can come here without asking. It never sees this screen.";
+    here += switchRow("Allow Glide", detail, device.glide_allowed || device.remote_control_allowed, "glide-allowed", `data-id="${esc(device.id)}" ${device.remote_control_allowed ? "disabled" : ""}`);
+  }
   if (status.can_be_controlled) {
     const detail = device.remote_control_allowed
       ? `${device.name} can see this screen and use its keyboard and mouse whenever it asks.`
-      : `This ${HERE} asks you first each time ${device.name} wants to control it.`;
-    html += section("Remote control", switchRow(`Control this ${HERE} without asking`, detail, device.remote_control_allowed, "remote-control", `data-id="${esc(device.id)}"`));
+      : `This ${HERE} asks you first each time.`;
+    here += switchRow(`See and control this ${HERE} without asking`, detail, device.remote_control_allowed, "remote-control", `data-id="${esc(device.id)}"`);
   }
-  if (status.can_share_input && TAKES_INPUT.includes(device.platform)) {
-    const phone = device.platform === "android";
-    const edges = [["", "Not placed"], ["left", "Left edge"], ["right", "Right edge"], ["top", "Top edge"], ["bottom", "Bottom edge"]];
-    const options = edges.map(([value, label]) => `<option value="${value}" ${(device.shared_edge || "") === value ? "selected" : ""}>${label}</option>`).join("");
-    const over = status.sharing_input_with === device.id;
-    const detail = device.shared_edge
-      ? over
-        ? `Your mouse and keyboard are on ${device.name} right now. Double-tap Control to bring them back.`
-        : `Move the cursor off the ${device.shared_edge} edge of this screen to use ${device.name} with this ${HERE}'s mouse and keyboard; move it back off ${device.name}'s facing edge to return.`
-      : phone
-        ? `Place ${device.name} at an edge of this screen to use it with this ${HERE}'s mouse and keyboard. First turn on Keyboard and mouse in Continuity's menu there.`
-        : `Place ${device.name} at an edge of this screen to drive it with this ${HERE}'s mouse and keyboard, without seeing its screen.`;
-    html += section(
-      "Keyboard and mouse",
-      `<div class="row"><span class="text"><span class="title">Share with ${esc(device.name)}</span><span class="detail">${esc(detail)}</span></span>
-        <select data-action="shared-edge" data-id="${esc(device.id)}" ${device.connected ? "" : ""}>${options}</select></div>`
-    );
+  if (status.can_be_unlocked) {
+    here += switchRow(`Unlock this ${HERE}`, "You're notified every time it's used. Locking never needs permission.", device.unlock_allowed, "unlock", `data-id="${esc(device.id)}"`);
   }
+  if (here) html += section(`What ${device.name} can do here`, here);
   // Phones are the only devices that send theirs so far. One that's already
   // on stays listed while the device is offline, to be turned off.
   if (device.platform === "android" || device.show_notifications) {
@@ -666,15 +730,290 @@ function devicePage(status, device) {
     }
     html += section("Notifications", rows);
   }
-  if (status.can_be_unlocked) {
-    html += section(
-      "Remote unlock",
-      switchRow(`Unlock this ${HERE}`, "You're notified every time it's used. Locking never needs permission.", device.unlock_allowed, "unlock", `data-id="${esc(device.id)}"`)
-    );
-  }
   html += section("", `<div class="row"><button class="btn danger" data-action="forget" data-id="${esc(device.id)}">Forget ${esc(device.name)}…</button></div>`, `Paired ${esc(date(device.paired_at_unix))}`);
   return html;
 }
+
+// ── Glide ──────────────────────────────────────────────────────────────────
+
+const SIDES = {
+  left: { label: "Left", where: `left of this ${HERE}`, dx: -1, dy: 0 },
+  right: { label: "Right", where: `right of this ${HERE}`, dx: 1, dy: 0 },
+  top: { label: "Above", where: `above this ${HERE}`, dx: 0, dy: -1 },
+  bottom: { label: "Below", where: `below this ${HERE}`, dx: 0, dy: 1 },
+};
+const GLIDE_STATES = {
+  ready: ["Ready", "good"],
+  over: ["Mouse is here", "good"],
+  one_way: ["One way", "attention"],
+  waiting: ["Waiting", "attention"],
+  declined: ["Said no", "attention"],
+  blocked: ["Can't yet", "attention"],
+  paused: ["Screen is open", ""],
+  not_connected: ["Not connected", ""],
+};
+
+// What can be placed, and whatever has been — whose platform isn't known
+// until it connects again.
+const glideDevices = (status) => status.devices.filter((d) => d.shared_edge || TAKES_INPUT.includes(d.platform));
+
+// The one to show first: placed and connected, else either.
+function firstGlideDevice(status) {
+  const devices = glideDevices(status);
+  return devices.find((d) => d.shared_edge && d.connected) || devices.find((d) => d.shared_edge) || devices.find((d) => d.connected) || devices[0];
+}
+
+// What to say about one device and Glide, in a sentence or two.
+function glideHint(status, device) {
+  const { name, shared_edge: edge } = device;
+  if (!edge) return `${name} isn't placed. Drag it next to this ${HERE}, or click the side it's on.`;
+  if (!status.glide_enabled) return `Glide is off, so the mouse stays on this ${HERE}. Your layout is kept.`;
+  if (status.glide_problem) {
+    // The Glide page says what's wrong above the map.
+    return state.selection.kind === "glide" ? "Your layout is kept for when that's fixed." : `Glide can't start on this ${HERE}: ${status.glide_problem}`;
+  }
+  const how = `Push the mouse past the ${edge} edge of this screen to use ${name}. To come back, push the other way or press Ctrl twice.`;
+  switch (device.glide_state) {
+    case "ready": return device.glide_detail ? `${how} ${device.glide_detail}` : how;
+    case "over": return `Your mouse and keyboard are on ${name}. Press Ctrl twice to bring them back.`;
+    case "one_way": return `${how} ${name}'s own mouse can't come here: another device is already on that side of it.`;
+    case "waiting": return `Waiting for a yes. Look for the question on ${name}.`;
+    case "declined": return `${name} said no to Glide.`;
+    case "blocked": return device.glide_detail || `${name} can't use Glide right now.`;
+    case "paused": return `${name}'s screen is open. Glide carries on when you close it.`;
+    case "not_connected": return `${name} isn't connected. Glide starts by itself when it is.`;
+    default: return how;
+  }
+}
+
+function glideRow(status, device) {
+  const id = `data-id="${esc(device.id)}"`;
+  let buttons = "";
+  if (device.shared_edge) {
+    if (status.glide_enabled && !status.glide_problem && ["declined", "blocked", "waiting"].includes(device.glide_state)) buttons += `<button class="btn" data-action="glide-ask" ${id}>Ask again</button>`;
+    buttons += `<button class="btn" data-action="glide-place" data-edge="" ${id}>Remove</button>`;
+  }
+  return `<div class="row"><span class="text" role="status">${esc(glideHint(status, device))}</span><span class="buttons">${buttons}</span></div>`;
+}
+
+const at = (r) => `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`;
+
+// The pointer that shows the way across, from the middle of `here`. Where it
+// has got to goes by the clock, so a re-render doesn't start it over.
+function crossing(here, edge, far) {
+  const { dx, dy } = SIDES[edge];
+  return `<svg class="crossing" aria-hidden="true" width="18" height="22" viewBox="0 0 20 24" style="left:${here.x + here.w / 2 - 9}px;top:${here.y + here.h * 0.08}px;--dx:${dx * far.x}px;--dy:${dy * far.y}px;animation-delay:-${((performance.now() / 1000) % 4.6).toFixed(2)}s"><path d="M2 2v17l4.5-4 3 7 3.2-1.4-3-6.8H16z" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+}
+
+const hereScreen = (status, style) => `<div class="screen" style="${style}"><span>${esc(status.device.name)}</span><small>This ${HERE}</small></div>`;
+
+// Where everything on the map goes: this computer in the middle, a place at
+// each side, and the devices not placed in rows underneath.
+function deskLayout(width, waiting) {
+  const k = Math.min(1, width / 520);
+  const box = (x, y, w, h) => ({ x: x - (w * k) / 2, y: y - (h * k) / 2, w: w * k, h: h * k });
+  const trayTop = 300 * k + 24;
+  return {
+    here: box(width / 2, 150 * k, 150, 92),
+    far: { x: 143 * k, y: 92 * k },
+    side: (edge) => box(width / 2 + SIDES[edge].dx * 143 * k, (150 + SIDES[edge].dy * 92) * k, 124, 80),
+    tray: (i) => ({ x: (i % 4) * (width / 4) + 4, y: trayTop + Math.floor(i / 4) * 48 + 4, w: width / 4 - 8, h: 40 }),
+    caption: trayTop - 20,
+    height: trayTop + Math.max(1, Math.ceil(waiting / 4)) * 48,
+    near(x, y) {
+      let best = null;
+      let gap = 92 * k;
+      for (const edge of Object.keys(SIDES)) {
+        const r = this.side(edge);
+        const d = Math.hypot(x - r.x - r.w / 2, y - r.y - r.h / 2);
+        if (d < gap) [best, gap] = [edge, d];
+      }
+      return best;
+    },
+  };
+}
+
+function deskWidth() {
+  const content = document.getElementById("content");
+  return Math.max(300, Math.min(560, (content ? content.clientWidth : 660) - 64 - 34));
+}
+
+function desk(status) {
+  const devices = glideDevices(status);
+  const waiting = devices.filter((d) => !d.shared_edge);
+  const width = deskWidth();
+  const layout = deskLayout(width, waiting.length);
+  const chosen = devices.find((d) => d.id === state.glideChosen);
+  const target = chosen || (waiting.length === 1 ? waiting[0] : null);
+  let html = "";
+  for (const edge of Object.keys(SIDES)) {
+    // Under a tile it can't be seen or clicked, but it's there to drag
+    // that tile's way out of.
+    const taken = devices.some((d) => d.shared_edge === edge);
+    html += `<button class="side" data-side="${edge}" data-action="glide-place" data-edge="${edge}" data-id="${esc(target ? target.id : "")}" ${target && !taken ? "" : "disabled"}
+      aria-label="${esc(target ? `Place ${target.name} ${SIDES[edge].where}` : SIDES[edge].label)}" style="${at(layout.side(edge))}">${SIDES[edge].label}</button>`;
+  }
+  html += hereScreen(status, at(layout.here));
+  html += `<div class="caption" style="left:4px;top:${layout.caption}px">${waiting.length ? "Not placed yet" : "Everything is placed. Drag one here to take it off."}</div>`;
+  for (const device of devices) {
+    const r = device.shared_edge ? layout.side(device.shared_edge) : layout.tray(waiting.indexOf(device));
+    const [label, tone] = (device.shared_edge && GLIDE_STATES[device.glide_state]) || ["", ""];
+    html += `<button class="tile ${device === chosen ? "chosen" : ""}" data-tile data-action="glide-choose" data-id="${esc(device.id)}" aria-pressed="${device === chosen}"
+      aria-label="${esc(`${device.name}, ${device.shared_edge ? `${SIDES[device.shared_edge].where}, ${label}` : "not placed"}`)}" style="${at(r)}">${icon(platformInfo(device.platform).icon, 18)}
+      <span class="labels"><span>${esc(device.name)}</span>${label ? `<span class="state ${tone}">${esc(label)}</span>` : ""}</span></button>`;
+  }
+  if (chosen && chosen.shared_edge && status.glide_enabled) html += crossing(layout.here, chosen.shared_edge, layout.far);
+  return `<div class="row"><div class="desk ${status.glide_enabled ? "" : "off"} ${width < 450 ? "small" : ""}" id="desk" style="width:${width}px;height:${layout.height}px">${html}</div></div>`;
+}
+
+// Which side one device is on, for its own page and the introduction.
+function glidePicker(status, device, edge, action) {
+  const here = { x: 116, y: 64, w: 112, h: 68 };
+  const far = { x: 116, y: 70 };
+  let html = hereScreen(status, at(here));
+  for (const side of Object.keys(SIDES)) {
+    const { dx, dy, label, where } = SIDES[side];
+    const r = { x: 120 + dx * far.x, y: 70 + dy * far.y, w: 104, h: 56 };
+    const other = status.devices.find((d) => d.shared_edge === side && d.id !== device.id);
+    const on = edge === side;
+    html += `<button class="${on ? "tile chosen" : `side ${other ? "taken" : ""}`}" style="${at(r)};cursor:default" data-action="${action}" data-edge="${side}" data-id="${esc(device.id)}" aria-pressed="${on}"
+      aria-label="${esc(`${device.name} is ${where}`)}" ${other && !on ? `title="${esc(other.name)} is here now"` : ""}><span class="labels"><span>${esc(on ? device.name : other ? other.name : label)}</span></span></button>`;
+  }
+  if (edge && status.glide_enabled) html += crossing(here, edge, far);
+  return `<div class="desk" style="width:344px;height:196px">${html}</div>`;
+}
+
+function glidePage(status) {
+  const devices = glideDevices(status);
+  if (!devices.some((d) => d.id === state.glideChosen)) state.glideChosen = devices.length ? firstGlideDevice(status).id : null;
+  let html = `<div class="section"><div class="card">${switchRow("Glide", "One mouse and keyboard for everything on your desk. Put each device where it really sits, then push the mouse past that edge.", status.glide_enabled, "glide")}</div></div>`;
+  if (status.glide_problem && status.glide_enabled) {
+    html += section("", `<div class="row"><span class="notice">${icon("warning")}<span>${esc(`Glide can't start on this ${HERE}: ${status.glide_problem}`)}</span></span></div>`);
+  }
+  if (devices.length === 0) {
+    return html + section("", `<div class="row muted">Pair a computer or an Android phone, and it appears here to be placed.</div>`);
+  }
+  return html + section(
+    "",
+    desk(status) + glideRow(status, devices.find((d) => d.id === state.glideChosen)),
+    `<div style="display:flex;gap:14px;align-items:center"><span style="flex:1">Placing a computer also lets its own mouse come here the same way. Neither sees the other's screen.</span><button class="btn" data-action="setup-open">Show me how</button></div>`
+  );
+}
+
+// The introduction: where the device is, a go at crossing, and the way back
+// when the mouse is lost. By itself once, then from Show me how.
+function openSetup(status) {
+  const device = firstGlideDevice(status);
+  if (!device) return;
+  state.setup = { step: 1, device: device.id, edge: device.shared_edge, over: false, crossed: false };
+  render();
+}
+
+function closeSetup() {
+  state.setup = null;
+  state.status.glide_setup_seen = true;
+  send("glide_setup_seen");
+  render();
+}
+
+function setupHtml(status) {
+  const s = state.setup;
+  const devices = glideDevices(status);
+  const device = devices.find((d) => d.id === s.device);
+  if (!device) return "";
+  const done = s.crossed && !s.over;
+  let title, detail, middle;
+  if (s.step === 1) {
+    title = `Where is ${device.name} on your desk?`;
+    detail = "Click the side it's on, as you see it from your chair.";
+    const choice = devices.length > 1
+      ? `<select data-action="setup-device" aria-label="Device" style="margin-bottom:16px">${devices.map((d) => `<option value="${esc(d.id)}" ${d.id === s.device ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>`
+      : "";
+    middle = `<div>${choice}${glidePicker(status, device, s.edge, "setup-edge")}</div>`;
+  } else if (s.step === 2) {
+    title = done ? "That's all there is to it" : s.crossed ? "Now bring it back" : "Try it here";
+    detail = done
+      ? "The keyboard follows the mouse, so you type wherever the mouse is."
+      : s.crossed ? `Move the mouse back onto this ${HERE}.` : `Start on this ${HERE} and push the mouse past its ${s.edge} edge.`;
+    const direction = { right: "row", left: "row-reverse", bottom: "column", top: "column-reverse" }[s.edge];
+    middle = `<div style="display:flex;flex-direction:${direction}"><div class="screen ${s.over ? "" : "here-now"}" data-practice="here"><span>${esc(status.device.name)}</span><small>This ${HERE}</small></div>
+      <div class="big ${s.over ? "here-now" : ""}" data-practice="there">${esc(device.name)}</div></div>`;
+  } else {
+    title = "Lost the mouse? Press Ctrl twice";
+    detail = `It comes straight back to this ${HERE}, wherever it was. ` +
+      (device.platform === "android" ? `Before the first crossing, turn on Glide in Continuity's menu on ${device.name}.` : `The first time, ${device.name} asks whether to allow it.`);
+    middle = `<div aria-hidden="true"><span class="key">Ctrl</span><span class="key">Ctrl</span></div>`;
+  }
+  return `<div class="overlay"><div class="dialog setup" role="dialog" aria-label="Set up Glide"><span class="muted" style="font-size:12.5px">Step ${s.step} of 3</span><h3>${esc(title)}</h3><p role="status">${esc(detail)}</p><div class="middle">${middle}</div>
+    <div class="buttons"><button class="btn" data-action="setup-back">${s.step === 1 ? "Not now" : "Back"}</button>
+    <button class="btn primary" data-action="setup-next" ${s.step === 1 && !s.edge ? "disabled" : ""}>${s.step === 3 ? "Done" : s.step === 2 && !done ? "Skip" : "Continue"}</button></div></div></div>`;
+}
+
+// Shown at once; the next status confirms it. A device already at that
+// side trades places.
+function placeDevice(id, edge) {
+  const devices = state.status.devices;
+  const device = devices.find((d) => d.id === id);
+  if (!device || device.shared_edge === edge) return;
+  const other = edge && devices.find((d) => d.shared_edge === edge);
+  if (other) other.shared_edge = device.shared_edge;
+  device.shared_edge = edge;
+  state.glideChosen = id;
+  render();
+  send("set_shared_edge", { device: id, edge });
+}
+
+// Dragging a tile of the map.
+document.addEventListener("pointerdown", (event) => {
+  const tile = event.button === 0 && event.target.closest("[data-tile]");
+  if (!tile) return;
+  state.drag = { tile, id: tile.dataset.id, x: event.clientX, y: event.clientY, moved: false, edge: null };
+  tile.setPointerCapture(event.pointerId);
+});
+document.addEventListener("pointermove", (event) => {
+  const drag = state.drag;
+  if (!drag) return;
+  const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  const map = document.getElementById("desk");
+  if (!drag.moved) {
+    drag.moved = true;
+    drag.tile.classList.add("dragging");
+    const pointer = map.querySelector(".crossing");
+    if (pointer) pointer.remove();
+  }
+  drag.tile.style.transform = `translate(${dx}px, ${dy}px)`;
+  const box = map.getBoundingClientRect();
+  drag.edge = deskLayout(box.width, 0).near(event.clientX - box.left, event.clientY - box.top);
+  for (const side of map.querySelectorAll("[data-side]")) {
+    const over = side.dataset.side === drag.edge;
+    side.classList.toggle("over", over);
+    side.textContent = over ? "Drop here" : SIDES[side.dataset.side].label;
+  }
+});
+function endDrag(drop) {
+  const drag = state.drag;
+  if (!drag) return;
+  state.drag = null;
+  const again = state.renderAfterDrag || drag.moved;
+  state.renderAfterDrag = false;
+  if (drop && drag.moved) placeDevice(drag.id, drag.edge);
+  if (again) render();
+}
+document.addEventListener("pointerup", () => endDrag(true));
+document.addEventListener("pointercancel", () => endDrag(false));
+document.addEventListener("pointerover", (event) => {
+  const screen = state.setup && state.setup.step === 2 && event.target.closest("[data-practice]");
+  if (!screen) return;
+  const over = screen.dataset.practice === "there";
+  if (over === state.setup.over) return;
+  state.setup.over = over;
+  state.setup.crossed = state.setup.crossed || over;
+  render();
+});
+window.addEventListener("resize", () => {
+  if (state.status && state.selection.kind === "glide") render();
+});
 
 function nearbyPage(device) {
   const info = platformInfo(device.platform);
@@ -748,7 +1087,7 @@ function remoteControlHelp(status) {
   if (!status.can_be_controlled) return "";
   if (PLATFORM === "linux") {
     return section(
-      "Remote control",
+      "Seeing and controlling this screen",
       tip("screen", "When a device starts controlling this computer, your desktop asks you to share the screen and allow remote input. Choose the screen and allow it. Where your desktop supports it, Continuity remembers that, so it only asks once.") +
         tip("lock", "Remote unlock is off for every device until you switch it on under that device. It works with GNOME's and KDE Plasma's lock screens."),
       "<p>If nobody answers the desktop's prompt within 90 seconds, the attempt ends and the phone says why.</p>"
@@ -756,7 +1095,7 @@ function remoteControlHelp(status) {
   }
   if (PLATFORM === "windows") {
     return section(
-      "Remote control",
+      "Seeing and controlling this screen",
       tip("screen", "Nothing to set up: once you allow a device, it sees this screen and uses the keyboard and mouse.") +
         tip("shield", "Windows doesn't let an app type or click into windows running as administrator, or into a UAC prompt — while one is in front, the controlling device can only watch.") +
         tip("link", "If your devices can't find this PC, allow Continuity on private networks: Windows Security → Firewall & network protection → Allow an app through firewall.")
@@ -774,6 +1113,7 @@ function howTo(status) {
     tip("link", "Pair a device by choosing it under Nearby, then check that both screens show the same code.") +
       tip("clipboard", "Copy on one device and paste on another — the clipboard follows you.") +
       tip("send", `${files} They arrive in ${home(status.received_files_dir)}.`) +
+      (status.can_share_input ? tip("glide", "Use one mouse and keyboard across your desk: choose Glide and put each device where it sits.") : "") +
       tip("phone", `From your phone, control what's playing here, lock this ${HERE}, or take control of its screen.`) +
       tip("pause", "Pause syncing from the toolbar here or the tray menu whenever you like.")
   );
@@ -783,7 +1123,7 @@ function infoPanel(status) {
   const about = status.about;
   const activity = status.activity;
   let html = `<div class="card"><div class="app">${LOGO}<div><h1>Continuity</h1><div class="muted">Version ${esc(status.device.version)}</div>
-    <div class="muted" style="font-size:12.5px">Clipboard, files and remote control between your devices — over your own network, with no account.</div></div></div></div>`;
+    <div class="muted" style="font-size:12.5px">Clipboard, files, and one mouse and keyboard between your devices — over your own network, with no account.</div></div></div></div>`;
   html += remoteControlHelp(status);
   html += howTo(status);
   if (activity) {
@@ -793,7 +1133,7 @@ function infoPanel(status) {
         infoRow("Clipboard", `${activity.clipboard_sent} sent · ${activity.clipboard_received} received`) +
         infoRow("Files sent", files(activity.files_sent, activity.bytes_sent)) +
         infoRow("Files received", files(activity.files_received, activity.bytes_received)) +
-        infoRow("Remote control sessions", activity.remote_control_sessions) +
+        infoRow("Screen sessions", activity.remote_control_sessions) +
         infoRow("Locked or unlocked from a phone", activity.screen_locks),
       about ? esc(`Since Continuity started, ${ago(about.started_at_unix)}.`) : ""
     );
@@ -867,6 +1207,12 @@ function fixSelection() {
 function render() {
   const status = state.status;
   if (!status) return;
+  // Rebuilding the page would take the tile out of the hand holding it.
+  if (state.drag) {
+    state.renderAfterDrag = true;
+    return;
+  }
+  const focused = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
   let shell = document.getElementById("main");
   if (!shell) {
     document.body.innerHTML = `<nav id="sidebar" aria-label="Devices"></nav><div id="main"><div id="toolbar"></div><div id="content"></div></div><div id="layer"></div><div id="toast" role="status" hidden></div>`;
@@ -885,13 +1231,20 @@ function render() {
   if (kind === "device") page = devicePage(status, status.devices.find((d) => d.id === id));
   else if (kind === "nearby") page = nearbyPage(status.nearby.find((d) => d.id === id));
   else if (kind === "transfers") page = transfersPage(status);
+  else if (kind === "glide") page = glidePage(status);
   else page = thisDevicePage(status);
   content.innerHTML = `<div class="page">${page}</div>`;
 
-  document.getElementById("layer").innerHTML = (state.infoOpen ? infoPanel(status) : "") + (state.dialog ? dialogHtml() : "");
+  document.getElementById("layer").innerHTML = (state.infoOpen ? infoPanel(status) : "") + (state.setup ? setupHtml(status) : "") + (state.dialog ? dialogHtml() : "");
   content.scrollTop = scrolls[0];
   const newInfoScroll = document.getElementById("info-scroll");
   if (newInfoScroll) newInfoScroll.scrollTop = scrolls[1];
+  // The keyboard stays where it was: on the same control, rebuilt.
+  if (focused.action) {
+    const same = (e) => ["action", "id", "kind", "edge", "app"].every((key) => e.dataset[key] === focused[key]);
+    const again = [...document.querySelectorAll("[data-action]")].find((e) => same(e) && !e.disabled);
+    if (again) again.focus({ preventScroll: true });
+  }
 }
 
 let toastTimer;
@@ -934,7 +1287,46 @@ document.addEventListener("click", (event) => {
       state.selection = PAGES.includes(target.dataset.kind) ? { kind: target.dataset.kind } : { kind: target.dataset.kind, id };
       render();
       document.getElementById("content").scrollTop = 0;
+      if (target.dataset.kind === "glide" && !status.glide_setup_seen) openSetup(status);
       break;
+    case "glide-choose":
+      state.glideChosen = id;
+      render();
+      break;
+    case "glide-place":
+      if (id) placeDevice(id, target.dataset.edge || null);
+      break;
+    case "glide-ask":
+      send("ask_for_glide", { device: id }, (answer) => {
+        if (answer.ok) toast(`Asking ${device.name}…`);
+      });
+      break;
+    case "setup-open":
+      openSetup(status);
+      break;
+    case "setup-edge":
+      state.setup.edge = target.dataset.edge;
+      render();
+      break;
+    case "setup-back":
+      if (state.setup.step === 1) closeSetup();
+      else {
+        state.setup.step--;
+        render();
+      }
+      break;
+    case "setup-next": {
+      const setup = state.setup;
+      if (setup.step === 3) {
+        closeSetup();
+        break;
+      }
+      if (setup.step === 1) placeDevice(setup.device, setup.edge);
+      setup.step++;
+      setup.over = setup.crossed = false;
+      render();
+      break;
+    }
     case "pause-toggle":
       status.paused = !status.paused;
       render();
@@ -1072,11 +1464,22 @@ document.addEventListener("change", (event) => {
       });
       break;
     }
-    case "shared-edge":
-      send("set_shared_edge", { device: target.dataset.id, edge: target.value || null }, (answer) => {
-        if (!answer.ok) toast(answer.message);
-      });
+    case "glide":
+      status.glide_enabled = on;
+      render();
+      send("set_glide_enabled", { enabled: on });
       break;
+    case "glide-allowed":
+      changeDevice(id, (d) => (d.glide_allowed = on));
+      send("set_glide_allowed", { device: id, allowed: on });
+      break;
+    case "setup-device": {
+      const chosen = status.devices.find((d) => d.id === target.value);
+      state.setup.device = chosen.id;
+      state.setup.edge = chosen.shared_edge;
+      render();
+      break;
+    }
     case "unlock":
       if (!on) {
         changeDevice(id, (d) => (d.unlock_allowed = false));
@@ -1098,7 +1501,8 @@ document.addEventListener("change", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && (state.dialog || state.infoOpen)) {
+  if (event.key === "Escape" && state.setup && !state.dialog) closeSetup();
+  else if (event.key === "Escape" && (state.dialog || state.infoOpen)) {
     if (state.dialog) state.dialog = null;
     else state.infoOpen = false;
     render();

@@ -31,7 +31,7 @@ struct SettingsApp: App {
                 .environmentObject(model)
                 .frame(minWidth: 680, minHeight: 460)
         }
-        .defaultSize(width: 820, height: 580)
+        .defaultSize(width: 820, height: 700)
     }
 }
 
@@ -43,7 +43,7 @@ struct LegacySettingsApp: App {
         WindowGroup("Continuity") {
             RootView()
                 .environmentObject(model)
-                .frame(minWidth: 680, idealWidth: 820, minHeight: 460, idealHeight: 580)
+                .frame(minWidth: 680, idealWidth: 820, minHeight: 460, idealHeight: 700)
         }
         .commands {
             CommandGroup(replacing: .newItem) {}

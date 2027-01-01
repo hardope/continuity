@@ -30,13 +30,20 @@ public struct Status: Decodable, Equatable {
     public var canShareInput: Bool?
     /// The computer this Mac's mouse and keyboard are over at right now.
     public var sharingInputWith: String?
+    /// Whether Glide is on; off, the layout is kept but nothing crosses.
+    public var glideEnabled: Bool?
+    /// Why this Mac's own mouse and keyboard can't cross to anything.
+    public var glideProblem: String?
+    /// Whether the introduction to Glide has been shown, or isn't needed.
+    public var glideSetupSeen: Bool?
 
     public init(
         device: ThisDevice, paused: Bool, devices: [PairedDevice], nearby: [NearbyDevice],
         receivedFilesDir: String, canBeControlled: Bool, canBeUnlocked: Bool,
         canControlOthers: Bool? = nil, controllingDevice: String? = nil, transfers: [Transfer]? = nil,
         about: About? = nil, activity: Activity? = nil, permissions: Permissions? = nil,
-        canShareInput: Bool? = nil, sharingInputWith: String? = nil
+        canShareInput: Bool? = nil, sharingInputWith: String? = nil,
+        glideEnabled: Bool? = nil, glideProblem: String? = nil, glideSetupSeen: Bool? = nil
     ) {
         self.device = device
         self.paused = paused
@@ -53,6 +60,9 @@ public struct Status: Decodable, Equatable {
         self.permissions = permissions
         self.canShareInput = canShareInput
         self.sharingInputWith = sharingInputWith
+        self.glideEnabled = glideEnabled
+        self.glideProblem = glideProblem
+        self.glideSetupSeen = glideSetupSeen
     }
 
     /// Whether a device's page offers to place it at an edge of this screen
@@ -61,6 +71,22 @@ public struct Status: Decodable, Equatable {
     public func canShareInput(with device: PairedDevice) -> Bool {
         guard canShareInput == true, let platform = device.platform else { return false }
         return [Platform.macOS, .windows, .linux, .android].contains(platform)
+    }
+
+    /// The devices on the Glide page: what can be placed, and whatever has
+    /// been — whose platform isn't known until it connects again.
+    public var glideDevices: [PairedDevice] {
+        guard canShareInput == true else { return [] }
+        return devices.filter { $0.sharedEdge != nil || canShareInput(with: $0) }
+    }
+
+    /// The one to show first: placed and connected, else either.
+    var firstGlideDevice: PairedDevice? {
+        let devices = glideDevices
+        return devices.first { $0.sharedEdge != nil && $0.connected }
+            ?? devices.first { $0.sharedEdge != nil }
+            ?? devices.first { $0.connected }
+            ?? devices.first
     }
 
     /// The permissions remote control of this Mac still needs, in the
@@ -258,6 +284,11 @@ public struct PairedDevice: Decodable, Equatable, Identifiable {
     /// The edge of this screen the device is placed at for
     /// keyboard-and-mouse sharing, if any.
     public var sharedEdge: ScreenEdge?
+    /// Whether it may come here with its keyboard and mouse without asking.
+    public var glideAllowed: Bool?
+    /// What a placed device is up to.
+    public var glideState: GlideState?
+    public var glideDetail: String?
     // Optional so a window newer than the running continuityd still opens.
     /// Whether its notifications are shown on this Mac.
     public var showNotifications: Bool?
@@ -267,6 +298,7 @@ public struct PairedDevice: Decodable, Equatable, Identifiable {
     public init(
         id: String, name: String, platform: Platform?, connected: Bool, pairedAtUnix: UInt64,
         remoteControlAllowed: Bool, unlockAllowed: Bool, sharedEdge: ScreenEdge? = nil,
+        glideAllowed: Bool? = nil, glideState: GlideState? = nil, glideDetail: String? = nil,
         showNotifications: Bool? = nil, notificationApps: [NotificationApp]? = nil
     ) {
         self.id = id
@@ -277,6 +309,9 @@ public struct PairedDevice: Decodable, Equatable, Identifiable {
         self.remoteControlAllowed = remoteControlAllowed
         self.unlockAllowed = unlockAllowed
         self.sharedEdge = sharedEdge
+        self.glideAllowed = glideAllowed
+        self.glideState = glideState
+        self.glideDetail = glideDetail
         self.showNotifications = showNotifications
         self.notificationApps = notificationApps
     }
@@ -304,14 +339,19 @@ public struct NotificationApp: Decodable, Equatable, Identifiable {
 /// One edge of this screen (`ScreenEdge` in continuity-proto).
 public enum ScreenEdge: String, Codable, Equatable, CaseIterable {
     case left, right, top, bottom
+}
 
-    public var displayName: String {
-        switch self {
-        case .left: "Left edge"
-        case .right: "Right edge"
-        case .top: "Top edge"
-        case .bottom: "Bottom edge"
-        }
+/// What a device placed for Glide is up to (`GlideState` in
+/// core/continuityd/src/control/glide.rs).
+public enum GlideState: String, Decodable, Equatable {
+    case ready, over, waiting, declined, blocked, paused, unknown
+    case oneWay = "one_way"
+    case notConnected = "not_connected"
+
+    /// A state a newer continuityd has and this window doesn't is shown as
+    /// nothing in particular, not as a status that can't be read.
+    public init(from decoder: Decoder) throws {
+        self = GlideState(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
 }
 

@@ -29,6 +29,10 @@ struct TrustFile {
     /// failing to load.
     #[serde(default)]
     remote_control_allowed: std::collections::HashSet<String>,
+    /// Peers allowed to use this device with their keyboard and mouse
+    /// through Glide — see `TrustStore::is_glide_allowed`.
+    #[serde(default)]
+    glide_allowed: std::collections::HashSet<String>,
     /// Peers allowed to unlock this device's screen — see
     /// `TrustStore::set_unlock_allowed`. `#[serde(default)]` for the same
     /// reason as `remote_control_allowed`.
@@ -97,6 +101,7 @@ impl TrustStore {
     pub fn revoke(&mut self, device_id: &str) -> Result<(), TrustError> {
         self.file.devices.remove(device_id);
         self.file.remote_control_allowed.remove(device_id);
+        self.file.glide_allowed.remove(device_id);
         self.file.unlock_allowed.remove(device_id);
         self.file.notifications_to.remove(device_id);
         self.file.notifications_from.remove(device_id);
@@ -108,6 +113,7 @@ impl TrustStore {
     pub fn clear(&mut self) -> Result<(), TrustError> {
         self.file.devices.clear();
         self.file.remote_control_allowed.clear();
+        self.file.glide_allowed.clear();
         self.file.unlock_allowed.clear();
         self.file.notifications_to.clear();
         self.file.notifications_from.clear();
@@ -152,6 +158,27 @@ impl TrustStore {
             self.file.remote_control_allowed.insert(device_id.to_string());
         } else {
             self.file.remote_control_allowed.remove(device_id);
+        }
+        self.save()
+    }
+
+    /// Whether this peer may use this device with its keyboard and mouse
+    /// through Glide, without asking: allowed for that alone, or allowed to
+    /// control this device altogether, which is more. Glide never shows the
+    /// screen, so it has a permission of its own — the only remembered yes
+    /// used to be the one that hands over the screen as well.
+    pub fn is_glide_allowed(&self, device_id: &str) -> bool {
+        self.file.glide_allowed.contains(device_id) || self.is_remote_control_allowed(device_id)
+    }
+
+    /// See `is_glide_allowed`. Like `set_unlock_allowed`, a peer that isn't
+    /// paired is refused rather than stored, and `revoke`/`clear` drop it.
+    /// Never touches the remote-control permission.
+    pub fn set_glide_allowed(&mut self, device_id: &str, allowed: bool) -> Result<(), TrustError> {
+        if !allowed {
+            self.file.glide_allowed.remove(device_id);
+        } else if self.is_trusted(device_id) {
+            self.file.glide_allowed.insert(device_id.to_string());
         }
         self.save()
     }
@@ -270,6 +297,26 @@ mod tests {
         assert!(store.sends_notifications_to("abc") && store.shows_notifications_from("abc"), "both saved");
         store.revoke("abc").unwrap();
         assert!(!store.sends_notifications_to("abc") && !store.shows_notifications_from("abc"));
+    }
+
+    #[test]
+    fn glide_is_allowed_on_its_own_and_never_allows_the_screen() {
+        let (mut store, _dir) = temp_store();
+        store.set_glide_allowed("abc", true).unwrap();
+        assert!(!store.is_glide_allowed("abc"), "not paired");
+        store.trust(TrustedDevice { id: "abc".into(), name: "PC".into(), paired_at_unix: 0 }).unwrap();
+        assert!(!store.is_glide_allowed("abc"), "off by default");
+        store.set_glide_allowed("abc", true).unwrap();
+        let mut store = TrustStore::load(store.path.clone()).unwrap();
+        assert!(store.is_glide_allowed("abc"), "saved");
+        assert!(!store.is_remote_control_allowed("abc"), "the screen is a separate yes");
+        store.set_glide_allowed("abc", false).unwrap();
+        assert!(!store.is_glide_allowed("abc"));
+        store.allow_remote_control("abc").unwrap();
+        assert!(store.is_glide_allowed("abc"), "full control includes it");
+        store.set_glide_allowed("abc", true).unwrap();
+        store.revoke("abc").unwrap();
+        assert!(!store.is_glide_allowed("abc"), "forgotten with the device");
     }
 
     fn temp_store() -> (TrustStore, tempfile::TempDir) {

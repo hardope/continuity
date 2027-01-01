@@ -25,8 +25,8 @@ let sample = Status(
     paused: false,
     devices: [
         PairedDevice(id: "pixel", name: "Pixel 8", platform: .android, connected: true, pairedAtUnix: 1_756_000_000, remoteControlAllowed: true, unlockAllowed: false, showNotifications: true, notificationApps: [NotificationApp(id: "gm", name: "Gmail", muted: true), NotificationApp(id: "wa", name: "WhatsApp", muted: false)]),
-        PairedDevice(id: "office", name: "Office PC", platform: .windows, connected: false, pairedAtUnix: 1_757_500_000, remoteControlAllowed: false, unlockAllowed: false),
-        PairedDevice(id: "ubuntu", name: "ubuntu-desk", platform: .linux, connected: true, pairedAtUnix: 1_758_900_000, remoteControlAllowed: false, unlockAllowed: false),
+        PairedDevice(id: "office", name: "Office PC", platform: .windows, connected: false, pairedAtUnix: 1_757_500_000, remoteControlAllowed: false, unlockAllowed: false, sharedEdge: .top, glideAllowed: true, glideState: .notConnected),
+        PairedDevice(id: "ubuntu", name: "ubuntu-desk", platform: .linux, connected: true, pairedAtUnix: 1_758_900_000, remoteControlAllowed: false, unlockAllowed: false, sharedEdge: .right, glideAllowed: true, glideState: .ready),
     ],
     nearby: [NearbyDevice(id: "tab", name: "Galaxy Tab S9", platform: .android)],
     receivedFilesDir: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Continuity").path,
@@ -68,7 +68,10 @@ let sample = Status(
         connections: 4, clipboardSent: 23, clipboardReceived: 9, filesSent: 3, bytesSent: 18_400_000,
         filesReceived: 1, bytesReceived: 2_100_000, remoteControlSessions: 2, screenLocks: 1
     ),
-    permissions: Permissions(screenRecording: false, accessibility: true)
+    permissions: Permissions(screenRecording: false, accessibility: true),
+    canShareInput: true,
+    glideEnabled: true,
+    glideSetupSeen: true
 )
 
 /// `--window`: the same scene the real app uses, on screen.
@@ -84,7 +87,7 @@ struct DemoApp: App {
                 .environment(\.legacyLayout, legacy)
                 .frame(minWidth: 680, minHeight: 460)
         }
-        .defaultSize(width: 820, height: 580)
+        .defaultSize(width: 820, height: 700)
     }
 }
 
@@ -137,6 +140,7 @@ if CommandLine.arguments.contains("--window") {
     MainActor.assumeIsolated {
         let pages: [(SidebarItem?, String)] = [
             (.thisDevice, "this-device"),
+            (.glide, "glide"),
             (.device("pixel"), "device-connected"),
             (.device("office"), "device-offline"),
             (.device("ubuntu"), "device-computer"),
@@ -147,7 +151,11 @@ if CommandLine.arguments.contains("--window") {
             do {
                 for (selection, name) in pages {
                     let model = SettingsModel(preview: sample, selection: selection)
-                    try render(RootView().environmentObject(model), size: CGSize(width: 820, height: 580), named: "\(name)-\(look)\(suffix)", into: output, appearance: appearance)
+                    try render(RootView().environmentObject(model), size: CGSize(width: 820, height: 740), named: "\(name)-\(look)\(suffix)", into: output, appearance: appearance)
+                }
+                for step in 1...3 {
+                    let model = SettingsModel(preview: sample, selection: .glide)
+                    try render(GlideSetupView(status: sample, step: step).environmentObject(model).background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 520, height: 440), named: "glide-setup-\(step)-\(look)\(suffix)", into: output, appearance: appearance)
                 }
                 let model = SettingsModel(preview: sample, selection: .thisDevice)
                 try render(InfoView(status: sample).environmentObject(model), size: CGSize(width: 560, height: 640), named: "info-\(look)\(suffix)", into: output, appearance: appearance)
