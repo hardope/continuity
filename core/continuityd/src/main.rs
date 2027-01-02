@@ -527,7 +527,7 @@ fn main() -> anyhow::Result<()> {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             tao::event::Event::UserEvent(AppEvent::PrepareSettings) => {
                 if settings.is_none() {
-                    match settings_window::SettingsWindow::open(target, settings_route.clone(), settings_window_icon(), false) {
+                    match settings_window::SettingsWindow::open(target, settings_route.clone(), app_window_icon(), false) {
                         Ok(window) => settings = Some(window),
                         // Open Continuity tries again, and says so if that
                         // fails too.
@@ -638,7 +638,7 @@ fn show_window(
 ) {
     match window {
         Some(window) => window.show(),
-        None => match settings_window::SettingsWindow::open(target, route.clone(), settings_window_icon(), true) {
+        None => match settings_window::SettingsWindow::open(target, route.clone(), app_window_icon(), true) {
             Ok(opened) => *window = Some(opened),
             Err(e) => {
                 tracing::warn!("couldn't open the Continuity window: {e}");
@@ -1315,9 +1315,11 @@ fn open_settings(profile: &str) {
     });
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-fn settings_window_icon() -> Option<tao::window::Icon> {
-    tao::window::Icon::from_rgba(render_icon_rgba(64), 64, 64).ok()
+/// The icon of Continuity's own windows: the Continuity window and the
+/// remote-control viewer.
+#[cfg(any(target_os = "linux", target_os = "windows", feature = "remote-control"))]
+fn app_window_icon() -> Option<tao::window::Icon> {
+    tao::window::Icon::from_rgba(render_app_icon_rgba(64), 64, 64).ok()
 }
 
 /// What to tell someone whose Continuity window didn't open.
@@ -1920,6 +1922,25 @@ fn render_icon_rgba(size: u32) -> Vec<u8> {
     rgba
 }
 
+/// The same mark filling its square. The tray's version keeps the SVG's wide
+/// margin, which beside other programs' icons (the taskbar, Explorer) makes
+/// it look undersized.
+#[cfg(any(target_os = "linux", target_os = "windows", feature = "remote-control", test))]
+fn render_app_icon_rgba(size: u32) -> Vec<u8> {
+    // With its dots the mark spans 74 of the SVG's 100 units; keeping 82
+    // leaves a thin margin. Growing by an even number of
+    // pixels keeps it centered.
+    let margin = (size as f32 * (100.0 / 82.0 - 1.0) / 2.0).round() as u32;
+    let full = size + 2 * margin;
+    let rgba = render_icon_rgba(full);
+    (margin..margin + size)
+        .flat_map(|y| {
+            let start = ((y * full + margin) * 4) as usize;
+            rgba[start..start + (size * 4) as usize].iter().copied()
+        })
+        .collect()
+}
+
 fn lerp_color(start: (u8, u8, u8), end: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
     let lerp = |a: u8, b: u8| -> u8 { (a as f32 + (b as f32 - a as f32) * t) as u8 };
     (lerp(start.0, end.0), lerp(start.1, end.1), lerp(start.2, end.2))
@@ -1949,6 +1970,57 @@ mod icon_preview {
         }
         std::fs::write(&path, out).unwrap();
         println!("wrote {path}");
+    }
+
+    const ICO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../installers/windows/continuity.ico");
+    const ICO_SIZES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
+
+    // Writes the icon build.rs embeds in continuityd.exe and the installer
+    // uses. Run it again if the mark ever changes:
+    // `cargo test -p continuityd write_windows_icon -- --ignored`
+    #[test]
+    #[ignore]
+    fn write_windows_icon() {
+        let mut directory = vec![0, 0, 1, 0, ICO_SIZES.len() as u8, 0];
+        let mut images = Vec::new();
+        for size in ICO_SIZES {
+            let offset = 6 + 16 * ICO_SIZES.len() + images.len();
+            // A 32-bit bitmap: header, BGRA rows bottom up, then a 1-bit
+            // mask, which is left empty because the alpha channel is used.
+            let mut image = Vec::new();
+            for field in [40, size, size * 2, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
+                image.extend_from_slice(&field.to_le_bytes());
+            }
+            for row in super::render_app_icon_rgba(size).chunks((size * 4) as usize).rev() {
+                for p in row.chunks(4) {
+                    image.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
+                }
+            }
+            image.resize(image.len() + (size.div_ceil(32) * 4 * size) as usize, 0);
+
+            // 256 is written as 0.
+            directory.extend_from_slice(&[size as u8, size as u8, 0, 0, 1, 0, 32, 0]);
+            directory.extend_from_slice(&(image.len() as u32).to_le_bytes());
+            directory.extend_from_slice(&(offset as u32).to_le_bytes());
+            images.extend(image);
+        }
+        directory.extend(images);
+        std::fs::write(ICO, directory).unwrap();
+    }
+
+    #[test]
+    fn the_app_icon_fills_its_square_without_being_cut_off() {
+        for size in ICO_SIZES {
+            let rgba = super::render_app_icon_rgba(size);
+            assert_eq!(rgba.len(), (size * size * 4) as usize);
+            let alpha = |x: u32, y: u32| rgba[((y * size + x) * 4 + 3) as usize];
+            let drawn: Vec<u32> = (0..size).filter(|&x| (0..size).any(|y| alpha(x, y) > 0)).collect();
+            let (left, right) = (drawn[0], size - 1 - drawn[drawn.len() - 1]);
+            assert!(left <= size / 10 + 1 && right <= size / 10 + 1, "{size}: margins {left} and {right}");
+            if size >= 32 {
+                assert!(left > 0 && right > 0, "{size}: touches the edge");
+            }
+        }
     }
 }
 

@@ -55,10 +55,9 @@ Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#MyAppExeName}
-; Unsigned — Explorer will still show the ISCC-generated default icon
-; for the shortcut/uninstall entry rather than continuityd's tray icon,
-; since that icon is generated at runtime (see build_icon() in
-; core/continuityd/src/main.rs) rather than embedded as a PE resource.
+; The same icon continuityd.exe has embedded (core/continuityd/build.rs),
+; which the shortcut and the uninstall entry take from the program itself.
+SetupIconFile=continuity.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

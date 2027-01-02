@@ -179,7 +179,13 @@ impl RemoteViewer {
         wake: Wake,
         commands: UnboundedSender<EngineCommand>,
     ) -> anyhow::Result<Self> {
-        let window = WindowBuilder::new()
+        let icon = crate::app_window_icon();
+        let window = WindowBuilder::new();
+        // The taskbar button's own icon; see settings_window.rs.
+        #[cfg(target_os = "windows")]
+        let window = tao::platform::windows::WindowBuilderExtWindows::with_taskbar_icon(window, icon.clone());
+        let window = window
+            .with_window_icon(icon)
             .with_title(format!("Continuity — Controlling '{}' ({FULLSCREEN_SHORTCUT} for full screen)", peer.name))
             .with_inner_size(LogicalSize::new(1024.0, 640.0))
             .build(target)?;

@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Continuity are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- **Windows shows Continuity's own icon** on the taskbar button, in the Start menu, in Explorer and on the installer, instead of a generic program icon.
+
 ## [0.1.12-beta.1] - 2027-01-01
 
 ### Added

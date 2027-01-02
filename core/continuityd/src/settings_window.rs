@@ -82,7 +82,13 @@ pub struct SettingsWindow {
 impl SettingsWindow {
     /// `visible: false` prepares the window without showing it.
     pub fn open<T: Send + 'static>(target: &EventLoopWindowTarget<T>, route: Route<T>, icon: Option<Icon>, visible: bool) -> anyhow::Result<Self> {
-        let window = WindowBuilder::new()
+        let window = WindowBuilder::new();
+        // Windows keeps two: the window icon is only the title bar's and the
+        // hover preview's, and without this one the taskbar button shows a
+        // generic program.
+        #[cfg(target_os = "windows")]
+        let window = tao::platform::windows::WindowBuilderExtWindows::with_taskbar_icon(window, icon.clone());
+        let window = window
             .with_title("Continuity")
             .with_inner_size(LogicalSize::new(880.0, 620.0))
             .with_min_inner_size(LogicalSize::new(680.0, 460.0))
