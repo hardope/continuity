@@ -86,7 +86,7 @@ enum class ActivityKind { PAIRED, CONNECTED, DISCONNECTED, CLIPBOARD, FILE_INCOM
 
 enum class Tone { NEUTRAL, SUCCESS, WARNING }
 
-data class ActivityEntry(val kind: ActivityKind, val text: String, val tone: Tone)
+data class ActivityEntry(val kind: ActivityKind, val text: String, val tone: Tone, val atMillis: Long = System.currentTimeMillis())
 
 /** A paired device, connected or not, on the Notifications screen.
  * [peerShows] is whether it shows this phone's notifications — null until

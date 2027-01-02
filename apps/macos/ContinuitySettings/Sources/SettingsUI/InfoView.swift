@@ -185,7 +185,7 @@ private struct HowToSection: View {
         PageSection(title: "How to Use") {
             Tip(symbol: "link", text: "Pair a device by choosing it under Nearby, then check that both screens show the same code.")
             Tip(symbol: "doc.on.clipboard", text: "Copy on one device and paste on another — the clipboard follows you.")
-            Tip(symbol: "paperplane", text: "Send files from a device's page, from Finder with Open With → Continuity, or from your phone's share sheet. They arrive in \(abbreviatingHome(receivedFilesDir)).")
+            Tip(symbol: "paperplane", text: "Drop files on a device here, send them from Finder with Open With → Continuity, or from your phone's share sheet. They arrive in \(abbreviatingHome(receivedFilesDir)).")
             Tip(symbol: "iphone", text: "From your phone, control what's playing here, lock this Mac, or take control of its screen.")
             Tip(symbol: "pause.circle", text: "Pause syncing from the toolbar or the menu bar whenever you like.")
         }

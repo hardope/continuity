@@ -137,6 +137,16 @@ internal fun activityLabel(lastActivityAtMillis: Long?, nowMillis: Long): String
     }
 }
 
+internal fun agoLabel(atMillis: Long, nowMillis: Long): String {
+    val minutes = ((nowMillis - atMillis) / 60_000).coerceAtLeast(0)
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 48 * 60 -> "${minutes / 60} h ago"
+        else -> "${minutes / (24 * 60)} days ago"
+    }
+}
+
 internal fun statusText(device: DeviceStatus, nowMillis: Long): String =
     if (device.connected) activityLabel(device.lastActivityAtMillis, nowMillis) else "Disconnected"
 

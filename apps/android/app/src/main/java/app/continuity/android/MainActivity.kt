@@ -2,9 +2,6 @@ package app.continuity.android
 
 import android.Manifest
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -13,27 +10,22 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,86 +34,43 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PauseCircle
-import androidx.compose.material.icons.filled.PersonRemove
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ScreenShare
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Sensors
-import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -139,20 +88,18 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import app.continuity.android.ui.theme.ContinuityTheme
-import app.continuity.android.ui.theme.SuccessGreen
-import app.continuity.android.ui.theme.SuccessGreenDark
-import app.continuity.android.ui.theme.WarningAmber
-import app.continuity.android.ui.theme.WarningAmberDark
-import androidx.activity.compose.BackHandler
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.continuity.android.ui.ActivityScreen
 import app.continuity.android.ui.DeviceDetailScreen
 import app.continuity.android.ui.HomeScreen
 import app.continuity.android.ui.InputSharingScreen
+import app.continuity.android.ui.NotificationAppsScreen
 import app.continuity.android.ui.NotificationsScreen
-import app.continuity.android.ui.PlatformIcon
+import app.continuity.android.ui.SettingsScreen
+import app.continuity.android.ui.theme.ContinuityTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -246,7 +193,7 @@ class MainActivity : ComponentActivity() {
     // Android 10 and older only let an app write to by path with this
     // permission (Android 10 via requestLegacyExternalStorage — see the
     // manifest and ReceivedFiles). Declined, files go to the app's own
-    // folder instead and the home screen says so; 11+ never needs it.
+    // folder instead and the Settings page says so; 11+ never needs it.
     private fun maybeRequestStoragePermission() {
         if (Build.VERSION.SDK_INT > Build.VERSION_CODES.Q) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
@@ -257,8 +204,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** The app's two screens — the device list, and one device's own page —
- * plus everything that can pop up over either: pairing requests,
+private const val PAGE_NOTIFICATIONS = "notifications"
+private const val PAGE_NOTIFICATION_APPS = "notification_apps"
+private const val PAGE_GLIDE = "glide"
+private const val PAGE_ACTIVITY = "activity"
+private const val PAGE_SETTINGS = "settings"
+
+/** Home and the pages that open over it, plus everything that can pop up
+ * over any of them: pairing requests,
  * confirmations, and an active remote-control session. All state comes
  * from [ContinuityStore], so it's the same no matter how long the app was
  * away from the foreground. */
@@ -278,11 +231,10 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
     val remoteFrame by ContinuityStore.remoteFrame.collectAsStateWithLifecycle()
     val receivedFolder by ReceivedFiles.folder.collectAsStateWithLifecycle()
 
-    var selectedPeerId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showNotifications by rememberSaveable { mutableStateOf(false) }
-    var showInputSharing by rememberSaveable { mutableStateOf(false) }
+    // The pages open over Home, the one showing last: a [PAGE_…] name, or a
+    // device's id.
+    var pages by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var showResetConfirm by remember { mutableStateOf(false) }
-    var showSendPicker by remember { mutableStateOf(false) }
     // The device a "Forget" tap is asking to confirm — null when none is.
     var pendingForget by remember { mutableStateOf<DeviceStatus?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -295,50 +247,47 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
         onPickFiles { uris -> OutgoingFiles.stageAndSend(context, uris, peerIds) }
     }
 
-    val connected = devices.values.filter { it.connected }.sortedBy { it.name.lowercase() }
-    val selected = selectedPeerId?.let { devices[it] }
-    if (selectedPeerId != null && selected == null) {
-        // Forgotten (or everything reset) while its page was open.
-        LaunchedEffect(selectedPeerId) { selectedPeerId = null }
+    fun open(page: String) {
+        pages = ArrayList(pages + page)
     }
 
-    if (selected != null) {
-        BackHandler { selectedPeerId = null }
-        DeviceDetailScreen(
-            device = selected,
-            nowPlaying = nowPlaying[selected.id],
-            transfers = transfers.values.filter { it.peerName == selected.name },
-            snackbarHostState = snackbarHostState,
-            onBack = { selectedPeerId = null },
-            onSendFiles = { sendFiles(listOf(selected.id)) },
-            onForget = { pendingForget = selected },
-        )
-    } else if (showNotifications) {
-        BackHandler { showNotifications = false }
-        NotificationsScreen(snackbarHostState = snackbarHostState, onBack = { showNotifications = false })
-    } else if (showInputSharing) {
-        BackHandler { showInputSharing = false }
-        InputSharingScreen(snackbarHostState = snackbarHostState, onBack = { showInputSharing = false })
-    } else {
-        HomeScreen(
+    fun back() {
+        pages = ArrayList(pages.dropLast(1))
+    }
+
+    val page = pages.lastOrNull()
+    BackHandler(enabled = page != null) { back() }
+    when (page) {
+        null -> HomeScreen(
             devices = devices,
             nearby = nearby,
             nowPlaying = nowPlaying,
             transfers = transfers,
             activity = activity,
             isPaused = isPaused,
+            snackbarHostState = snackbarHostState,
+            onOpenDevice = { open(it) },
+            onOpenNotifications = { open(PAGE_NOTIFICATIONS) },
+            onOpenGlide = { open(PAGE_GLIDE) },
+            onOpenSettings = { open(PAGE_SETTINGS) },
+            onOpenActivity = { open(PAGE_ACTIVITY) },
+            onSendFiles = { sendFiles(listOf(it.id)) },
+        )
+        PAGE_NOTIFICATIONS -> NotificationsScreen(snackbarHostState, onBack = { back() }, onOpenApps = { open(PAGE_NOTIFICATION_APPS) })
+        PAGE_NOTIFICATION_APPS -> NotificationAppsScreen(snackbarHostState, onBack = { back() })
+        PAGE_GLIDE -> InputSharingScreen(snackbarHostState, onBack = { back() })
+        PAGE_ACTIVITY -> ActivityScreen(activity, snackbarHostState, onBack = { back() })
+        PAGE_SETTINGS -> SettingsScreen(
+            isPaused = isPaused,
             deviceId = deviceId,
             receivedFolder = receivedFolder,
+            activityCount = activity.size,
+            hasDevices = devices.isNotEmpty(),
             snackbarHostState = snackbarHostState,
-            onOpenDevice = { selectedPeerId = it },
-            onOpenNotifications = { showNotifications = true },
-            onOpenInputSharing = { showInputSharing = true },
-            onSendFiles = {
-                // Nothing to choose between with only one device connected.
-                val only = connected.singleOrNull()
-                showSendPicker = only == null
-                if (only != null) sendFiles(listOf(only.id))
-            },
+            onBack = { back() },
+            onOpenNotifications = { open(PAGE_NOTIFICATIONS) },
+            onOpenGlide = { open(PAGE_GLIDE) },
+            onOpenActivity = { open(PAGE_ACTIVITY) },
             onChangeReceivedFolder = onPickReceivedFolder,
             onUseDownloads = { ReceivedFiles.useDownloads(context) },
             onReset = { showResetConfirm = true },
@@ -364,6 +313,25 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
                 android.os.Process.killProcess(android.os.Process.myPid())
             },
         )
+        else -> {
+            val device = devices[page]
+            if (device == null) {
+                // Forgotten (or everything reset) while its page was open.
+                LaunchedEffect(page) { back() }
+            } else {
+                DeviceDetailScreen(
+                    device = device,
+                    nowPlaying = nowPlaying[device.id],
+                    transfers = transfers.values.filter { it.peerName == device.name },
+                    snackbarHostState = snackbarHostState,
+                    onBack = { back() },
+                    onSendFiles = { sendFiles(listOf(device.id)) },
+                    onForget = { pendingForget = device },
+                    onOpenNotifications = { open(PAGE_NOTIFICATIONS) },
+                    onOpenGlide = { open(PAGE_GLIDE) },
+                )
+            }
+        }
     }
 
     pendingPairing?.let { (peer, code) ->
@@ -427,7 +395,7 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
             text = {
                 Text(
                     "'${request.peerName}' wants to use this phone with its mouse and keyboard. It could do anything here " +
-                        "that you can, from now on without asking. You can turn it off under Glide in the menu.",
+                        "that you can, from now on without asking. You can turn it off on its page here, or under Glide.",
                 )
             },
             confirmButton = {
@@ -443,7 +411,7 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
             icon = { Icon(Icons.Default.RestartAlt, contentDescription = null) },
-            title = { Text("Reset Continuity?") },
+            title = { Text("Forget all devices?") },
             text = {
                 Text(
                     "This disconnects every paired device and forgets them all. " +
@@ -454,7 +422,7 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
                 TextButton(onClick = {
                     EngineHolder.engine?.reset()
                     showResetConfirm = false
-                }) { Text("Reset") }
+                }) { Text("Forget all") }
             },
             dismissButton = {
                 TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
@@ -481,49 +449,6 @@ private fun ContinuityApp(onPickFiles: ((List<Uri>) -> Unit) -> Unit, onPickRece
             },
             dismissButton = {
                 TextButton(onClick = { pendingForget = null }) { Text("Cancel") }
-            },
-        )
-    }
-
-    if (showSendPicker) {
-        AlertDialog(
-            onDismissRequest = { showSendPicker = false },
-            icon = { Icon(Icons.Default.FileUpload, contentDescription = null) },
-            title = { Text("Send files to...") },
-            text = {
-                Column {
-                    connected.forEach { device ->
-                        TextButton(
-                            onClick = {
-                                showSendPicker = false
-                                sendFiles(listOf(device.id))
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            PlatformIcon(device.platform, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(8.dp))
-                            Text(device.name, modifier = Modifier.weight(1f))
-                        }
-                    }
-                    if (connected.size > 1) {
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        TextButton(
-                            onClick = {
-                                showSendPicker = false
-                                sendFiles(connected.map { it.id })
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Default.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("All connected devices (${connected.size})", modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showSendPicker = false }) { Text("Cancel") }
             },
         )
     }

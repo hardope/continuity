@@ -60,8 +60,11 @@ mod screen_lock_windows;
 mod settings_window;
 mod clipboard_desktop;
 mod control;
+#[cfg(all(feature = "remote-control", not(target_os = "linux")))]
+mod cue;
 mod log_file;
 mod share;
+mod tray_look;
 
 use continuity_crypto::{Identity, TrustStore};
 use continuity_daemon::{EngineCommand, EngineConfig, SyncEvent};
@@ -72,7 +75,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
-use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{TrayIconBuilder, TrayIconEvent};
 
 /// What wakes the tray's event loop, besides the OS itself.
 enum AppEvent {
@@ -100,7 +103,27 @@ enum AppEvent {
     /// read again.
     #[cfg(feature = "remote-control")]
     InputShareChanged,
+    /// Another computer's mouse arrived here, at this point of the screen
+    /// (0 to 1 each way).
+    #[cfg(all(feature = "remote-control", not(target_os = "linux")))]
+    MouseArrived { x: f64, y: f64 },
+    /// The cue at the edge of the screen has run its course (macOS) — the
+    /// one with this number, if it's still the one up.
+    #[cfg(all(feature = "remote-control", target_os = "macos"))]
+    CueOver(u64),
 }
+
+/// What Control is called on this computer's keyboard.
+const CONTROL_KEY: &str = if cfg!(target_os = "macos") { "Control" } else { "Ctrl" };
+
+/// What this computer is called in the copy.
+const HERE: &str = if cfg!(target_os = "macos") {
+    "Mac"
+} else if cfg!(target_os = "windows") {
+    "PC"
+} else {
+    "computer"
+};
 
 /// Where the engine thread sends screen frames instead of the event loop
 /// (see `start_engine_thread`): the viewer's frame router, or nowhere in a
@@ -261,12 +284,12 @@ fn main() -> anyhow::Result<()> {
     // (clicking it opens the window) — see `refresh_tray_transfers`.
     let transfer_item = MenuItem::new("", true, None);
     let transfer_item_id = transfer_item.id().clone();
-    let mut tray_transfers = TrayTransfers::default();
+    let mut tray = Tray::default();
 
     let tray_icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu.clone()))
-        .with_tooltip("Continuity")
-        .with_icon(build_icon(false));
+        .with_tooltip(&tray.look.tooltip)
+        .with_icon(tray.look.icon());
     // Windows convention: a left click on a tray icon opens the app's
     // window, a right click shows its menu. macOS's menu-bar convention is
     // the menu on any click, and Linux's AppIndicator tray can't report
@@ -333,7 +356,29 @@ fn main() -> anyhow::Result<()> {
         control.set_on_shared_edges_changed(move || {
             let _ = changed.lock().unwrap().send_event(AppEvent::InputShareChanged);
         });
+        #[cfg(not(target_os = "linux"))]
+        {
+            let arrived = Mutex::new(event_loop.create_proxy());
+            input_share::set_on_arrival(Box::new(move |x, y| {
+                let _ = arrived.lock().unwrap().send_event(AppEvent::MouseArrived { x, y });
+            }));
+        }
         share
+    };
+    #[cfg(all(feature = "remote-control", target_os = "macos"))]
+    let cue_proxy = event_loop.create_proxy();
+    #[cfg(all(feature = "remote-control", not(target_os = "linux")))]
+    let show_cue = move |cue: cue::Cue| {
+        #[cfg(target_os = "windows")]
+        cue::show(cue);
+        #[cfg(target_os = "macos")]
+        if let Some((number, up_for)) = cue::show(&cue) {
+            let proxy = cue_proxy.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(up_for);
+                let _ = proxy.send_event(AppEvent::CueOver(number));
+            });
+        }
     };
     // Entries left behind by a previous run that didn't quit cleanly would
     // point at devices that may not be connected now — start from none and
@@ -469,18 +514,7 @@ fn main() -> anyhow::Result<()> {
                         let _ = if had_visitors { menu.remove(&glide_home_item) } else { menu.insert(&glide_home_item, menu.items().len().saturating_sub(2)) };
                     }
                 }
-                let tray_line = match &sync_event {
-                    SyncEvent::FileTransferProgress { .. } => Some(false),
-                    SyncEvent::FileSending { .. }
-                    | SyncEvent::FileReceiving { .. }
-                    | SyncEvent::FileTransferStalled { .. }
-                    | SyncEvent::FileSent { .. }
-                    | SyncEvent::FileReceived { .. }
-                    | SyncEvent::FileTransferFailed { .. }
-                    | SyncEvent::RemoteControlSessionStarted { .. }
-                    | SyncEvent::RemoteControlSessionEnded { .. } => Some(true),
-                    _ => None,
-                };
+                let only_progress = matches!(sync_event, SyncEvent::FileTransferProgress { .. });
                 #[cfg(feature = "remote-control")]
                 handle_remote_control_sync_event(
                     &sync_event,
@@ -499,15 +533,14 @@ fn main() -> anyhow::Result<()> {
                     &send_target_map,
                     &is_paused,
                     &commands,
-                    &tray_icon,
                     &control,
                     &phone_notifications,
                     &mut remote_sessions,
                     &mut glide_told,
                 );
-                if let Some(changed) = tray_line {
-                    refresh_tray_transfers(&control, &menu, &transfer_item, &tray_icon, &remote_sessions, &mut tray_transfers, changed);
-                }
+                let connected = connected_peers.lock().unwrap().len();
+                let paused = *is_paused.lock().unwrap();
+                refresh_tray(&control, &menu, &transfer_item, &tray_icon, &remote_sessions, paused, connected, &mut tray, only_progress);
             }
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             tao::event::Event::UserEvent(AppEvent::Settings(message)) => {
@@ -544,7 +577,36 @@ fn main() -> anyhow::Result<()> {
                 }
                 control.set_glide_report(input_share.report());
                 glide_item.set_checked(control.glide_enabled());
+                let connected = connected_peers.lock().unwrap().len();
+                let paused = *is_paused.lock().unwrap();
+                refresh_tray(&control, &menu, &transfer_item, &tray_icon, &remote_sessions, paused, connected, &mut tray, false);
+                // Not in the way of the crossing itself: that has happened.
+                #[cfg(not(target_os = "linux"))]
+                if let Some(crossing) = input_share.take_crossing() {
+                    if !cue::full_screen_app_in_front() {
+                        if let Some(with_label) = control.take_cue(&crossing.peer_id, false) {
+                            show_cue(cue::Cue {
+                                edge: crossing.edge,
+                                along: crossing.along,
+                                label: with_label.then(|| cue::leaving_label(&crossing.name)),
+                                at: Some((crossing.at.x, crossing.at.y)),
+                            });
+                        }
+                    }
+                }
             }
+            #[cfg(all(feature = "remote-control", not(target_os = "linux")))]
+            tao::event::Event::UserEvent(AppEvent::MouseArrived { x, y }) => {
+                if let Some((edge, peer)) = control.arrival_edge(x, y).filter(|_| !cue::full_screen_app_in_front()) {
+                    // One that isn't placed here is counted by its edge.
+                    let peer = peer.unwrap_or_else(|| format!("{edge:?}"));
+                    if control.take_cue(&peer, true).is_some() {
+                        show_cue(cue::Cue { edge, along: 0.5, label: None, at: None });
+                    }
+                }
+            }
+            #[cfg(all(feature = "remote-control", target_os = "macos"))]
+            tao::event::Event::UserEvent(AppEvent::CueOver(number)) => cue::hide(number),
             _ => {}
         }
 
@@ -656,7 +718,6 @@ fn handle_sync_event(
     send_target_map: &Arc<Mutex<HashMap<MenuId, SendTarget>>>,
     is_paused: &Arc<Mutex<bool>>,
     commands: &tokio::sync::mpsc::UnboundedSender<EngineCommand>,
-    tray_icon: &tray_icon::TrayIcon,
     control: &control::ControlState,
     phone_notifications: &phone_notifications::PhoneNotifications,
     remote_sessions: &mut Vec<(String, String)>,
@@ -726,7 +787,7 @@ fn handle_sync_event(
         SyncEvent::Error(e) => tracing::warn!("{e}"),
         SyncEvent::WasReset => {
             phone_notifications.remove_all();
-            control.forget_notification_apps(None);
+            control.forget_records(None);
             connected_peers.lock().unwrap().clear();
             rebuild_send_menu(send_submenu, &connected_peers.lock().unwrap(), send_target_map);
             share::sync_menu_entries(&connected_peers.lock().unwrap());
@@ -734,7 +795,7 @@ fn handle_sync_event(
         }
         SyncEvent::WasRevoked { peer_id, peer_name } => {
             phone_notifications.remove_all_from(&peer_id);
-            control.forget_notification_apps(Some(&peer_id));
+            control.forget_records(Some(&peer_id));
             // Unlike `Disconnected` (which keeps the entry, just marked
             // offline, so it can be reconnected with one click) this
             // removes it outright — the device is forgotten, not just
@@ -781,7 +842,7 @@ fn handle_sync_event(
         SyncEvent::RemoteControlRequested { peer_id, peer_name, .. } => prompt_remote_control(peer_id, peer_name, commands.clone()),
         SyncEvent::RemoteControlDeclined { peer_id, peer_name, screen: false } => {
             let text = if control.is_placed_phone(&peer_id) {
-                format!("'{peer_name}' doesn't allow this computer to use it. Turn this computer on under Glide in Continuity's menu there.")
+                format!("'{peer_name}' doesn't allow this computer to use it. Turn this computer on under Glide in Continuity there.")
             } else {
                 format!("'{peer_name}' said no to Glide. To ask again, open Continuity and choose Glide.")
             };
@@ -811,15 +872,15 @@ fn handle_sync_event(
                 }
             };
             notify(&text);
-            // The tray icon/taskbar is the one place that's visible
-            // without hovering or opening the menu — a small red dot
-            // makes an active session (in either role) obvious at a
-            // glance, since it's easy to forget one's still running,
-            // especially the Controlled side where nothing else on this
-            // device changes at all.
-            let tooltip = format!("Continuity — {text}");
-            let _ = tray_icon.set_icon(Some(build_icon(true)));
-            let _ = tray_icon.set_tooltip(Some(&tooltip));
+            // The tray icon is the one place that's visible without opening
+            // anything — a red dot makes an active session (in either role)
+            // obvious at a glance, since it's easy to forget one's still
+            // running, especially the Controlled side where nothing else on
+            // this device changes at all.
+            let tooltip = match role {
+                continuity_daemon::RemoteControlRole::Controlled => format!("'{peer_name}' is controlling this {HERE}"),
+                continuity_daemon::RemoteControlRole::Controlling => format!("The screen of '{peer_name}' is open"),
+            };
             remote_sessions.push((session_id, tooltip));
         }
         // The dot stays while any session is left: a second controlling
@@ -842,15 +903,6 @@ fn handle_sync_event(
             };
             notify(&text);
             remote_sessions.retain(|(id, _)| *id != session_id);
-            match remote_sessions.last() {
-                Some((_, tooltip)) => {
-                    let _ = tray_icon.set_tooltip(Some(tooltip));
-                }
-                None => {
-                    let _ = tray_icon.set_icon(Some(build_icon(false)));
-                    let _ = tray_icon.set_tooltip(Some("Continuity"));
-                }
-            }
         }
         // Keyboard-and-mouse sharing: handled where the mouse is grabbed.
         SyncEvent::PointerReachedEdge { .. } => {}
@@ -1114,52 +1166,73 @@ fn send_file_to(
     }
 }
 
-/// The tray's line about files on their way (see `refresh_tray_transfers`).
-#[derive(Default)]
-struct TrayTransfers {
-    shown: bool,
-    text: String,
+/// What the tray shows right now (see `refresh_tray`).
+struct Tray {
+    look: tray_look::Look,
+    /// The line about files on their way at the head of the menu, while
+    /// there is one.
+    transfers: Option<String>,
     last: Option<std::time::Instant>,
 }
 
-/// Progress alone updates the tray's transfer line at most this often.
+impl Default for Tray {
+    fn default() -> Self {
+        Self { look: tray_look::Look::of(&tray_look::Now::default()), transfers: None, last: None }
+    }
+}
+
+/// Progress alone updates the tray at most this often.
 const TRAY_PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Keeps the tray in step with the files on their way: while there are
-/// any, a line heads its menu ("Sending 'talk.mov' · 45%", opening the
-/// window when clicked) and ends its tooltip, under any remote-control
-/// session's line. `changed` is false for a progress update alone, which
-/// only refreshes it once a second.
-fn refresh_tray_transfers(
+/// Keeps the tray in step with what's going on: its icon and tooltip (see
+/// tray_look.rs), and, while files are on their way, a line about them
+/// heading its menu ("Sending 'talk.mov' · 45%", opening the window when
+/// clicked). `only_progress`: nothing changed but how far a transfer got.
+#[allow(clippy::too_many_arguments)]
+fn refresh_tray(
     control: &control::ControlState,
     menu: &Menu,
     item: &MenuItem,
     tray_icon: &tray_icon::TrayIcon,
     remote_sessions: &[(String, String)],
-    state: &mut TrayTransfers,
-    changed: bool,
+    paused: bool,
+    connected: usize,
+    tray: &mut Tray,
+    only_progress: bool,
 ) {
-    if !changed && state.last.is_some_and(|last| last.elapsed() < TRAY_PROGRESS_INTERVAL) {
+    if only_progress && tray.last.is_some_and(|last| last.elapsed() < TRAY_PROGRESS_INTERVAL) {
         return;
     }
-    state.last = Some(std::time::Instant::now());
-    let summary = control.transfer_summary();
-    match (&summary, state.shown) {
-        (Some(text), false) => {
-            item.set_text(text);
-            state.shown = menu.insert(item, 0).is_ok();
+    tray.last = Some(std::time::Instant::now());
+    let transfers = control.transfer_summary();
+    if transfers != tray.transfers {
+        match (&transfers, &tray.transfers) {
+            (Some(text), None) => {
+                item.set_text(text);
+                let _ = menu.insert(item, 0);
+            }
+            (Some(text), Some(_)) => item.set_text(text),
+            (None, _) => {
+                let _ = menu.remove(item);
+            }
         }
-        (Some(text), true) if *text != state.text => item.set_text(text),
-        (None, true) => {
-            let _ = menu.remove(item);
-            state.shown = false;
-        }
-        _ => {}
     }
-    state.text = summary.unwrap_or_default();
-    let base = remote_sessions.last().map_or("Continuity", |(_, tooltip)| tooltip.as_str());
-    let tooltip = if state.text.is_empty() { base.to_string() } else { format!("{base}\n{}", state.text) };
-    let _ = tray_icon.set_tooltip(Some(tooltip));
+    let look = tray_look::Look::of(&tray_look::Now {
+        remote: remote_sessions.last().map(|(_, text)| text.as_str()),
+        mouse_at: control.mouse_is_over_at().as_deref(),
+        transfers: transfers.as_deref(),
+        paused,
+        connected,
+    });
+    tray.transfers = transfers;
+    // Only what changed: on Linux every icon is a file written to disk.
+    if (look.paused, look.badge) != (tray.look.paused, tray.look.badge) {
+        let _ = tray_icon.set_icon(Some(look.icon()));
+    }
+    if look.tooltip != tray.look.tooltip {
+        let _ = tray_icon.set_tooltip(Some(&look.tooltip));
+    }
+    tray.look = look;
 }
 
 /// The subset of `SyncEvent` handling specific to the viewer window —
@@ -1797,42 +1870,7 @@ fn adler32(data: &[u8]) -> u32 {
 /// the SVG/VectorDrawables. 4x supersampling anti-aliases the edges —
 /// without it this is visibly jaggy at menu-bar sizes, since the OS
 /// doesn't smooth a raw RGBA buffer the way it smooths a vector drawable.
-fn build_icon(remote_control_active: bool) -> Icon {
-    let size: u32 = 64;
-    let mut rgba = render_icon_rgba(size);
-    if remote_control_active {
-        overlay_active_dot(&mut rgba, size);
-    }
-    Icon::from_rgba(rgba, size, size).expect("generated icon buffer is well-formed")
-}
-
-/// A solid red dot in the bottom-right corner — the "remote control is
-/// live" indicator asked for on the tray icon, since neither Windows'
-/// taskbar nor macOS's menu bar has any other always-visible (not
-/// requiring a hover or a click) place to show that without it. Drawn as
-/// a post-processing pass over the already-rendered base icon rather than
-/// threading an `active` flag through `render_icon_rgba`'s own
-/// supersampling math — simpler, and the two concerns (draw the mark,
-/// decide whether to show it) don't need to be tangled together.
-fn overlay_active_dot(rgba: &mut [u8], size: u32) {
-    let cx = size as f32 * 0.82;
-    let cy = size as f32 * 0.82;
-    let radius = size as f32 * 0.16;
-    for y in 0..size {
-        for x in 0..size {
-            let dx = x as f32 + 0.5 - cx;
-            let dy = y as f32 + 0.5 - cy;
-            if (dx * dx + dy * dy).sqrt() <= radius {
-                let i = ((y * size + x) * 4) as usize;
-                rgba[i] = 0xef;
-                rgba[i + 1] = 0x44;
-                rgba[i + 2] = 0x44;
-                rgba[i + 3] = 0xff;
-            }
-        }
-    }
-}
-
+/// What the tray adds to it is in tray_look.rs.
 fn render_icon_rgba(size: u32) -> Vec<u8> {
     let supersample: u32 = 4;
     let scale = size as f32 / 100.0;

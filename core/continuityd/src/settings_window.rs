@@ -27,7 +27,7 @@ use tao::dpi::LogicalSize;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Icon, Theme, Window, WindowBuilder, WindowId};
 use tokio::sync::mpsc::UnboundedSender;
-use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
+use wry::{DragDropEvent, NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
 const PAGE: &str = include_str!("settings_window/page.html");
 
@@ -40,6 +40,11 @@ pub enum Message {
     Request(String),
     /// A status line for the page, from its watch thread.
     Status(String),
+    /// Files being dragged over the page, at this point of it in the
+    /// webview's own pixels.
+    DragOver { files: Option<usize>, at: (i32, i32) },
+    DragLeft,
+    Dropped { paths: Vec<PathBuf>, at: (i32, i32) },
     /// What Send Files… chose, once its dialog closes (see
     /// file_chooser_linux.rs for why that's later, not in the request).
     #[cfg(target_os = "linux")]
@@ -77,6 +82,9 @@ pub struct SettingsWindow {
     /// Bumped when the window closes or the page loads again, which stops
     /// the watch thread feeding the page that was there before.
     watch_generation: Arc<AtomicU64>,
+    /// The files last dropped on the page, until it says which device they
+    /// landed on. It only ever hears how many there are.
+    dropped: Vec<PathBuf>,
 }
 
 impl SettingsWindow {
@@ -101,6 +109,8 @@ impl SettingsWindow {
         // WebView2's default place for its data is beside the executable,
         // which in Program Files can't be written to.
         let mut context = WebContext::new(webview_data_dir());
+        let drags = route.clone();
+        let dragged_to = std::cell::Cell::new((0, 0));
         let builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_html(PAGE.replace("__PLATFORM__", platform_name()))
             .with_background_color(background)
@@ -108,6 +118,19 @@ impl SettingsWindow {
             .with_hotkeys_zoom(false)
             .with_navigation_handler(|url| !(url.starts_with("http:") || url.starts_with("https:")))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_drag_drop_handler(move |event| {
+                let message = match event {
+                    DragDropEvent::Enter { paths, position } => Message::DragOver { files: Some(paths.len()), at: position },
+                    // Windows repeats this while the mouse rests.
+                    DragDropEvent::Over { position } if dragged_to.replace(position) == position => return true,
+                    DragDropEvent::Over { position } => Message::DragOver { files: None, at: position },
+                    DragDropEvent::Drop { paths, position } => Message::Dropped { paths, at: position },
+                    _ => Message::DragLeft,
+                };
+                let _ = drags.proxy.send_event((drags.wrap)(message));
+                // Never the webview's own way with a file: opening it here.
+                true
+            })
             .with_ipc_handler(move |request| {
                 let _ = route.proxy.send_event((route.wrap)(Message::Request(request.into_body())));
             });
@@ -120,7 +143,7 @@ impl SettingsWindow {
         };
         #[cfg(not(target_os = "linux"))]
         let webview = builder.build(&window)?;
-        Ok(Self { webview, window, _context: context, watch_generation: Arc::new(AtomicU64::new(0)) })
+        Ok(Self { webview, window, _context: context, watch_generation: Arc::new(AtomicU64::new(0)), dropped: Vec::new() })
     }
 
     pub fn window_id(&self) -> WindowId {
@@ -146,6 +169,13 @@ impl SettingsWindow {
     pub fn handle<T: Send + 'static>(&mut self, message: Message, context: &Context, route: &Route<T>) {
         match message {
             Message::Status(line) => self.deliver(&line),
+            Message::DragOver { files, at } => self.drag(json!({ "phase": "over", "files": files }), at),
+            Message::DragLeft => self.drag(json!({ "phase": "left" }), (0, 0)),
+            Message::Dropped { paths, at } => {
+                let files = paths.len();
+                self.dropped = paths;
+                self.drag(json!({ "phase": "drop", "files": files }), at);
+            }
             // No `id`: the page shows it as a notice of its own.
             #[cfg(target_os = "linux")]
             Message::FilesChosen { device, paths } => {
@@ -214,6 +244,17 @@ impl SettingsWindow {
                     }
                 }
             }
+            // Where the files just dropped on the page are to go.
+            Some("send_dropped") => {
+                let device = text("device").ok_or("Which device?")?;
+                let paths = std::mem::take(&mut self.dropped);
+                let sent = crate::share::dispatch(&device, &paths, context.commands, context.connected);
+                if sent.ok {
+                    Ok(Some(sent.message))
+                } else {
+                    Err(sent.message)
+                }
+            }
             // The same for the folder received files go to.
             Some("choose_received_files_dir") => {
                 let current = PathBuf::from(context.control.status().received_files_dir);
@@ -247,6 +288,7 @@ impl SettingsWindow {
             Some("open_link") => {
                 let page = match text("page").as_deref() {
                     Some("issues") => format!("{PROJECT_URL}/issues/new"),
+                    Some("releases") => format!("{PROJECT_URL}/releases/latest"),
                     Some("license") => format!("{PROJECT_URL}/blob/master/LICENSE"),
                     _ => PROJECT_URL.to_string(),
                 };
@@ -283,6 +325,18 @@ impl SettingsWindow {
                 route.proxy.send_event((route.wrap)(Message::Status(line))).map_err(|_| std::io::Error::other("Continuity is quitting"))
             });
         });
+    }
+
+    /// Tells the page about a drag at `at`, in the page's own units: the
+    /// webview reports physical pixels on Windows, and GTK's, which are the
+    /// page's, on Linux.
+    fn drag(&self, mut event: Value, at: (i32, i32)) {
+        let scale = if cfg!(target_os = "windows") { self.window.scale_factor() } else { 1.0 };
+        event["x"] = json!(f64::from(at.0) / scale);
+        event["y"] = json!(f64::from(at.1) / scale);
+        if let Err(e) = self.webview.evaluate_script(&format!("window.continuity && window.continuity.drag({event})")) {
+            tracing::debug!("couldn't tell the Continuity page about a drag: {e}");
+        }
     }
 
     fn deliver(&self, line: &str) {

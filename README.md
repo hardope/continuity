@@ -19,14 +19,14 @@ Continuity fills the gap Apple's own Continuity leaves at the edge of its ecosys
 
 ## Screenshots
 
-**macOS** — the Continuity window, and its ⓘ panel before and after granting what remote control needs:
+**macOS** — the Continuity window, and its Details panel before and after granting what remote control needs:
 
 <p align="center">
   <img src="docs/screenshots/macos-settings.png" width="760" alt="The Continuity window on macOS: this Mac's page, with its paired computers and phone and their connection status in the sidebar">
 </p>
 <table>
   <tr>
-    <td><img src="docs/screenshots/macos-permissions-needed.png" width="400" alt="The ⓘ panel on macOS with Screen Recording and Accessibility not yet granted, each with a Grant… button, and where to find them in System Settings"></td>
+    <td><img src="docs/screenshots/macos-permissions-needed.png" width="400" alt="The Details panel on macOS with Screen Recording and Accessibility not yet granted, each with a Grant… button, and where to find them in System Settings"></td>
     <td><img src="docs/screenshots/macos-permissions-granted.png" width="400" alt="The same panel with both permissions allowed"></td>
   </tr>
 </table>
@@ -44,7 +44,7 @@ Continuity fills the gap Apple's own Continuity leaves at the edge of its ecosys
   </tr>
 </table>
 <p align="center">
-  <img src="docs/screenshots/linux-about.png" width="560" alt="The ⓘ panel on Linux: the version, how remote control and remote unlock work on Linux, and tips">
+  <img src="docs/screenshots/linux-about.png" width="560" alt="The Details panel on Linux: the version, how remote control and remote unlock work on Linux, and tips">
 </p>
 
 **Android** — your devices, and one device's page: its actions, and a player for whatever it's playing, all on one screen:
@@ -64,7 +64,7 @@ Continuity fills the gap Apple's own Continuity leaves at the edge of its ecosys
 - **See its screen** — see and control another computer's screen from your phone or from another computer. The computer asks you first, unless you've told it to trust that device.
 - **Notifications** — see your Android phone's notifications on the computers you choose, from the apps you choose, and dismiss them from there.
 - **Lock and unlock** — lock any of your computers from your phone. A Linux computer can be unlocked too, once you've allowed that phone to.
-- **The Continuity window** — tray menu → **Open Continuity** on every desktop (on Windows, clicking the tray icon too): paired and nearby devices, pairing, sending files and the transfers under way, where received files go, placing devices for Glide, opening another computer's screen, what each device is allowed to do, pausing sync, and an **ⓘ** panel with what Continuity has done since it started and what Glide and screen control need on that computer.
+- **The Continuity window** — tray menu → **Open Continuity** on every desktop (on Windows, clicking the tray icon too): paired and nearby devices, pairing, sending files (drop them on a device, too) and the transfers under way, where received files go, placing devices for Glide, opening another computer's screen, what each device is allowed to do, pausing sync, and **Settings → Details** with what Continuity has done since it started and what Glide and screen control need on that computer.
 - **Private by design** — devices find each other with mDNS and talk directly over TLS 1.3 with mutual authentication. Pairing is trust-on-first-use, confirmed by comparing a 6-digit code on both screens — the same trust model as SSH host keys.
 
 ## Download
@@ -91,10 +91,10 @@ Continuity lives in the menu bar or system tray, and its window opens from there
 
 ## What Glide and screen control need
 
-- **macOS** — two permissions: **Screen Recording** (otherwise another device sees only the wallpaper) and **Accessibility** (Glide, the keyboard and mouse, and your phone's play, pause and skip buttons). The Continuity window's **ⓘ** shows whether each is on, with a **Grant…** button that asks for it and opens the right page of System Settings. macOS applies Screen Recording after Continuity restarts. On macOS 15 and later, also allow Local Network access when asked, or Continuity can't find your devices.
+- **macOS** — two permissions: **Screen Recording** (otherwise another device sees only the wallpaper) and **Accessibility** (Glide, the keyboard and mouse, and your phone's play, pause and skip buttons). **Settings → Details** in the Continuity window shows whether each is on, with a **Grant…** button that asks for it and opens the right page of System Settings. macOS applies Screen Recording after Continuity restarts. On macOS 15 and later, also allow Local Network access when asked, or Continuity can't find your devices.
 - **Windows** — nothing to set up. Windows doesn't let one app type into another running as administrator, or into a UAC prompt, so those stay view-only. If your devices can't find the PC, allow Continuity through Windows Defender Firewall on private networks.
 - **Linux** — through the desktop's screen-sharing portal (GNOME and KDE, including Wayland). The first time, the desktop asks you to share the screen: choose it and allow it, and where the desktop supports it, it remembers. Gliding from a Linux computer to another device needs GNOME 45 or KDE Plasma 6.1 or later, on Wayland. Remote unlock works with GNOME's and KDE Plasma's lock screens (some standalone lockers, like swaylock, ignore it) and is off until you allow it for a device.
-- **Android** — Glide is off until you turn it on under **Glide** in the app's menu, where you also allow Continuity in Accessibility settings and choose which computers may use the phone.
+- **Android** — Glide is off until you turn it on under **Glide** on the app's home screen, where you also allow Continuity in Accessibility settings and choose which computers may use the phone.
 - **Every computer** asks before it lets a device in. **Allow Glide** lets a computer's mouse and keyboard come here without ever seeing the screen; **See and control this computer without asking** covers the screen too. Both are on each device's page in the Continuity window.
 
 ## Status

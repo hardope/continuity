@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.continuity.android.EngineHolder
 import app.continuity.android.TransferProgress
@@ -72,6 +73,41 @@ internal fun TransfersCard(transfers: List<TransferProgress>, modifier: Modifier
                     }
                 }
             }
+        }
+    }
+}
+
+/** A device's transfer on its card on Home; its page has them all, and
+ * Cancel. */
+@Composable
+internal fun TransferLine(transfer: TransferProgress, more: Int) {
+    val verb = if (transfer.direction == FfiFileTransferDirection.SENDING) "Sending" else "Receiving"
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "$verb ${transfer.fileName ?: "a file"}" + if (more > 0) " and $more more" else "",
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (transfer.stalled) {
+                Text("waiting", style = MaterialTheme.typography.bodyMedium, color = warningColor())
+            } else if (transfer.totalBytes > 0) {
+                Text(
+                    "${(transfer.bytesTransferred * 100 / transfer.totalBytes).coerceIn(0, 100)}%",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (transfer.totalBytes > 0) {
+            LinearProgressIndicator(
+                progress = { (transfer.bytesTransferred.toFloat() / transfer.totalBytes).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
     }
 }

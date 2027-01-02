@@ -2,7 +2,24 @@
 
 All notable user-facing changes to Continuity are documented here.
 
-## [Unreleased]
+## [0.1.12-beta.2] - 2027-01-02
+
+### Added
+
+- **A home page for your devices.** The Continuity window opens on a card for each one: what it's playing, files on their way, where Glide has it, and buttons to send files or see its screen.
+- **Drop files on a device to send them.** Its card, its name in the sidebar and its page all take them.
+- **The edge lights up when the mouse crosses.** With Glide, a short glow on both computers shows where the mouse left and where it arrived, and the first few times it also says how to come back. Choose Always, First few times or Never on the Glide page. On Mac and Windows; on Linux, the tray icon shows it instead.
+- **The tray icon shows what's going on:** grey when syncing is paused, and a badge for files on their way, a mouse that's on another computer, or a screen being controlled. Point at it to read which.
+- **Play, pause and skip from the window** what's playing on a connected device.
+- **Help with the first device.** With nothing paired yet, the window shows what to install, and pairs from the same page.
+- **Notifications and Glide on the Android app's home screen.** Each says how it's doing, and turns amber when it's on but needs something from you, such as Android's permission. A computer's own page has a switch for each, too.
+- **Search the apps whose notifications you share.** On Android they have a page of their own, with the ones you've changed at the top.
+
+### Changed
+
+- **The Android app's home screen shows more and hides less.** Each device's card has its files on their way and its own send button. The ⋮ menu is now a Settings page, with pausing, the received files folder, activity, Quit and Forget all devices. To send files to every device at once, use Android's share sheet.
+- **A device's page is shorter.** Sending files, seeing its screen and Glide are three big buttons at the top, and what it may do on this computer folds away under one line.
+- **Settings have their own page,** with pausing, the received files folder, the log and Forget All Devices. What was behind ⓘ is under Details there.
 
 ### Fixed
 

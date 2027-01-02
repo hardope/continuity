@@ -91,7 +91,7 @@ impl Default for WindowsRemoteControlHost {
 
 impl RemoteControlHost for WindowsRemoteControlHost {
     fn inject(&self, event: InputEventKind) {
-        crate::input_share::note_remote_input();
+        crate::input_share::note_remote_input(&event);
         match event {
             // Codes past `u16` can't be a virtual key; truncating one could
             // alias a real key, so it's dropped instead.

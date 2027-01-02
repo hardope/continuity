@@ -36,6 +36,9 @@ public struct Status: Decodable, Equatable {
     public var glideProblem: String?
     /// Whether the introduction to Glide has been shown, or isn't needed.
     public var glideSetupSeen: Bool?
+    /// When the edge of this screen lights up as the mouse crosses it;
+    /// `nil` where it can't.
+    public var glideCue: GlideCue?
 
     public init(
         device: ThisDevice, paused: Bool, devices: [PairedDevice], nearby: [NearbyDevice],
@@ -43,7 +46,7 @@ public struct Status: Decodable, Equatable {
         canControlOthers: Bool? = nil, controllingDevice: String? = nil, transfers: [Transfer]? = nil,
         about: About? = nil, activity: Activity? = nil, permissions: Permissions? = nil,
         canShareInput: Bool? = nil, sharingInputWith: String? = nil,
-        glideEnabled: Bool? = nil, glideProblem: String? = nil, glideSetupSeen: Bool? = nil
+        glideEnabled: Bool? = nil, glideProblem: String? = nil, glideSetupSeen: Bool? = nil, glideCue: GlideCue? = nil
     ) {
         self.device = device
         self.paused = paused
@@ -63,6 +66,7 @@ public struct Status: Decodable, Equatable {
         self.glideEnabled = glideEnabled
         self.glideProblem = glideProblem
         self.glideSetupSeen = glideSetupSeen
+        self.glideCue = glideCue
     }
 
     /// Whether a device's page offers to place it at an edge of this screen
@@ -96,13 +100,19 @@ public struct Status: Decodable, Equatable {
         return Permission.allCases.filter { !permissions.allows($0) }
     }
 
+    /// Whether `device` is a computer this one could ever show the screen of.
+    public func canEverControl(_ device: PairedDevice) -> Bool {
+        guard canControlOthers == true, let platform = device.platform else { return false }
+        return [Platform.macOS, .windows, .linux].contains(platform)
+    }
+
     /// What a device's page lists: its files still on their way, then the
     /// last few that finished. Transfers carry the device's name, not its
     /// id — as on Android, that's what they're matched by.
     public func transfers(with device: PairedDevice) -> [Transfer] {
         let theirs = (transfers ?? []).filter { $0.peerName == device.name }
         let moving = theirs.filter(\.canBeCancelled)
-        let finished = theirs.filter { !$0.canBeCancelled }.prefix(3)
+        let finished = theirs.filter { !$0.canBeCancelled }.prefix(2)
         return moving + finished
     }
 
@@ -112,8 +122,7 @@ public struct Status: Decodable, Equatable {
     /// control a computer but can't be controlled. A device whose platform
     /// isn't known yet doesn't get the button either.
     public func canControl(_ device: PairedDevice) -> Bool {
-        guard canControlOthers == true, controllingDevice == nil, device.connected, let platform = device.platform else { return false }
-        return [Platform.macOS, .windows, .linux].contains(platform)
+        canEverControl(device) && controllingDevice == nil && device.connected
     }
 }
 
@@ -294,12 +303,14 @@ public struct PairedDevice: Decodable, Equatable, Identifiable {
     public var showNotifications: Bool?
     /// The apps it has sent notifications from, sorted by name.
     public var notificationApps: [NotificationApp]?
+    /// What's playing, or paused, on it right now.
+    public var nowPlaying: NowPlaying?
 
     public init(
         id: String, name: String, platform: Platform?, connected: Bool, pairedAtUnix: UInt64,
         remoteControlAllowed: Bool, unlockAllowed: Bool, sharedEdge: ScreenEdge? = nil,
         glideAllowed: Bool? = nil, glideState: GlideState? = nil, glideDetail: String? = nil,
-        showNotifications: Bool? = nil, notificationApps: [NotificationApp]? = nil
+        showNotifications: Bool? = nil, notificationApps: [NotificationApp]? = nil, nowPlaying: NowPlaying? = nil
     ) {
         self.id = id
         self.name = name
@@ -314,6 +325,7 @@ public struct PairedDevice: Decodable, Equatable, Identifiable {
         self.glideDetail = glideDetail
         self.showNotifications = showNotifications
         self.notificationApps = notificationApps
+        self.nowPlaying = nowPlaying
     }
 
     /// Whether its page has a Notifications section: phones are the only
@@ -321,6 +333,32 @@ public struct PairedDevice: Decodable, Equatable, Identifiable {
     /// it's offline, to be turned off.
     public var offersNotifications: Bool {
         platform == .android || showNotifications == true
+    }
+}
+
+public struct NowPlaying: Decodable, Equatable {
+    public var title: String
+    public var artist: String?
+    public var isPlaying: Bool
+
+    public init(title: String, artist: String?, isPlaying: Bool) {
+        self.title = title
+        self.artist = artist
+        self.isPlaying = isPlaying
+    }
+}
+
+public enum GlideCue: String, Decodable, Equatable, CaseIterable {
+    case always, never
+    case firstFew = "first_few"
+    /// Something newer than this window knows about.
+    case unknown
+
+    /// As the choice is listed.
+    public static let allCases: [GlideCue] = [.always, .firstFew, .never]
+
+    public init(from decoder: Decoder) throws {
+        self = GlideCue(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
 }
 

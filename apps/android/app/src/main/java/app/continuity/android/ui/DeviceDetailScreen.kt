@@ -72,13 +72,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.continuity.android.ContinuityStore
 import app.continuity.android.DeviceStatus
 import app.continuity.android.EngineHolder
+import app.continuity.android.InputControlService
+import app.continuity.android.InputSharing
+import app.continuity.android.NotificationSharing
 import app.continuity.android.NowPlayingSnapshot
 import app.continuity.android.TransferProgress
 import kotlinx.coroutines.delay
@@ -87,8 +92,9 @@ import uniffi.continuity_ffi.FfiScreenLockAction
 
 /** The page's height from which everything fits at once (see
  * `DeviceDetailScreen`): the header, the actions, the player with some
- * artwork, and Disconnect/Forget — a typical phone held upright has more. */
-private val FITS_SCREEN_HEIGHT = 620.dp
+ * artwork, what the device gets from this phone, and Disconnect. Only a
+ * tall phone has more; on others the page scrolls. */
+private val FITS_SCREEN_HEIGHT = 840.dp
 
 /** Everything about one paired device in one place — opened by tapping it
  * on the home screen, whether or not anything is playing there. */
@@ -102,6 +108,8 @@ internal fun DeviceDetailScreen(
     onBack: () -> Unit,
     onSendFiles: () -> Unit,
     onForget: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenGlide: () -> Unit,
 ) {
     val nowMillis = rememberNowMillis()
     var confirmUnlock by remember { mutableStateOf(false) }
@@ -136,9 +144,9 @@ internal fun DeviceDetailScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        // On a typical phone everything fits on one screen, with the
-        // artwork taking whatever height is left. A shorter screen (a small
-        // phone, landscape) scrolls instead, with the artwork at a set size.
+        // On a tall phone everything fits on one screen, with the artwork
+        // taking whatever height is left. A shorter one scrolls instead,
+        // with the artwork at a set size.
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
             val fitsScreen = maxHeight >= FITS_SCREEN_HEIGHT
             Column(
@@ -168,13 +176,11 @@ internal fun DeviceDetailScreen(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { EngineHolder.engine?.disconnectPeer(device.id) }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Disconnect")
-                        }
-                        ForgetButton(onForget = onForget, modifier = Modifier.weight(1f))
+                    if (device.isDesktop) SharedWithCard(device, onOpenNotifications, onOpenGlide)
+                    OutlinedButton(onClick = { EngineHolder.engine?.disconnectPeer(device.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Disconnect")
                     }
                 } else {
                     Card(
@@ -197,6 +203,7 @@ internal fun DeviceDetailScreen(
                             }
                         }
                     }
+                    if (device.isDesktop) SharedWithCard(device, onOpenNotifications, onOpenGlide)
                 }
                 Spacer(Modifier.height(4.dp))
             }
@@ -243,6 +250,67 @@ private fun DeviceHeader(device: DeviceStatus, nowMillis: Long) {
     }
 }
 
+/** What this computer gets from this phone: a switch each, for this computer
+ * alone. While one is off for every computer, or Android's permission is
+ * missing, there's nothing to switch here yet, and the row opens its page. */
+@Composable
+private fun SharedWithCard(device: DeviceStatus, onOpenNotifications: () -> Unit, onOpenGlide: () -> Unit) {
+    val context = LocalContext.current
+    remember {
+        NotificationSharing.load(context)
+        InputSharing.load(context)
+    }
+    val notifications by NotificationSharing.settings.collectAsStateWithLifecycle()
+    val notificationPeers by ContinuityStore.notificationPeers.collectAsStateWithLifecycle()
+    val glideEnabled by InputSharing.enabled.collectAsStateWithLifecycle()
+    val glideAccess by InputControlService.connected.collectAsStateWithLifecycle()
+    val inputPeers by ContinuityStore.inputPeers.collectAsStateWithLifecycle()
+    val notificationPeer = notificationPeers[device.id]
+    val inputPeer = inputPeers[device.id]
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "What ${device.name} gets from this phone",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        RowsCard {
+            if (notifications.enabled && rememberNotificationAccess() && notificationPeer != null) {
+                SwitchRow(
+                    title = "Notifications",
+                    detail = peerDetail(notificationPeer) ?: "Show this phone's notifications there",
+                    checked = notificationPeer.send,
+                    onChange = { on -> EngineHolder.engine?.setSendNotifications(device.id, on) },
+                )
+            } else {
+                val state = rememberNotificationState()
+                LinkRow(
+                    "Notifications",
+                    state.text,
+                    detailColor = if (state.needsYou) warningColor() else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = onOpenNotifications,
+                )
+            }
+            if (glideEnabled && glideAccess && inputPeer != null) {
+                SwitchRow(
+                    title = "Glide",
+                    detail = "Its mouse and keyboard can come here",
+                    checked = inputPeer.allowed,
+                    onChange = { InputSharing.setAllowed(context, device.id, it) },
+                )
+            } else {
+                val state = rememberGlideState()
+                LinkRow(
+                    "Glide",
+                    state.text,
+                    detailColor = if (state.needsYou) warningColor() else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = onOpenGlide,
+                )
+            }
+        }
+    }
+}
+
 private class DeviceAction(val icon: ImageVector, val label: String, val onClick: () -> Unit)
 
 /** What this particular device can do — only the actions its platform (and
@@ -283,6 +351,8 @@ private fun QuickActions(device: DeviceStatus, onSendFiles: () -> Unit, onUnlock
                 row.forEach { action ->
                     FilledTonalButton(
                         onClick = action.onClick,
+                        // Sending files is what most visits are for.
+                        colors = if (action === actions.first()) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
                         modifier = Modifier.weight(1f).height(64.dp),
                         shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
@@ -315,8 +385,8 @@ private fun ForgetButton(onForget: () -> Unit, modifier: Modifier = Modifier) {
 /** The full player — always shown for a media-capable device, even with
  * nothing playing, since play can resume whatever was playing last. With
  * `fillHeight` the artwork is the largest square that fits the height the
- * page leaves it, so the whole page fits on one screen; otherwise it's 60%
- * of the width and the page scrolls.
+ * page leaves it, so the whole page fits on one screen; otherwise it's half
+ * the width and the page scrolls.
  *
  * Volume is only *controlled* via step commands (there's no "set absolute
  * volume" command), so the level bar is a read-only display of what the
@@ -341,14 +411,6 @@ private fun NowPlayingPanel(
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            "Now playing",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-
         val artwork = remember(info?.artwork) {
             info?.artwork?.takeIf { it.isNotEmpty() }
                 ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
@@ -357,7 +419,7 @@ private fun NowPlayingPanel(
             modifier = if (fillHeight) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            val artworkSize = if (fillHeight) Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true) else Modifier.fillMaxWidth(0.6f).aspectRatio(1f)
+            val artworkSize = if (fillHeight) Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true) else Modifier.fillMaxWidth(0.5f).aspectRatio(1f)
             Box(
                 modifier = artworkSize.clip(RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center,

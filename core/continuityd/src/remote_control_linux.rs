@@ -207,7 +207,7 @@ pub fn restore_token_path(profile: &str) -> Option<PathBuf> {
 
 impl RemoteControlHost for LinuxRemoteControlHost {
     fn inject(&self, event: InputEventKind) {
-        crate::input_share::note_remote_input();
+        crate::input_share::note_remote_input(&event);
         match event {
             InputEventKind::MouseMove { x, y } => self.pointer.lock().unwrap().placed(desktop(), x, y),
             InputEventKind::MouseMoveRelative { dx, dy } => self.pointer.lock().unwrap().moved(desktop(), dx, dy),

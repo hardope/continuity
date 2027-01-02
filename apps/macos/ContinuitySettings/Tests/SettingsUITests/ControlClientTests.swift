@@ -20,6 +20,8 @@ final class ControlClientTests: XCTestCase {
         XCTAssertEqual(status.devices[0].platform, .android)
         XCTAssertTrue(status.devices[0].remoteControlAllowed)
         XCTAssertEqual(status.devices[0].showNotifications, true)
+        XCTAssertEqual(status.devices[0].nowPlaying, NowPlaying(title: "Blue in Green", artist: "Miles Davis", isPlaying: true))
+        XCTAssertNil(status.devices[1].nowPlaying)
         XCTAssertEqual(status.devices[0].notificationApps?.map(\.muted), [true, false])
         XCTAssertFalse(status.devices[1].offersNotifications)
         XCTAssertNil(status.devices[1].platform, "not seen since Continuity started")
@@ -178,12 +180,15 @@ final class ControlClientTests: XCTestCase {
         XCTAssertEqual(status.glideEnabled, true)
         XCTAssertNil(status.glideProblem)
         XCTAssertEqual(status.glideSetupSeen, true)
+        XCTAssertEqual(status.glideCue, .firstFew)
         XCTAssertEqual(status.devices[0].glideState, .blocked)
         XCTAssertEqual(status.devices[0].glideAllowed, true)
         XCTAssertNotNil(status.devices[0].glideDetail)
         XCTAssertNil(status.devices[1].glideState)
         json = json.replacingOccurrences(of: "\"glide_state\": \"blocked\"", with: "\"glide_state\": \"levitating\"")
         XCTAssertEqual(try decode().devices[0].glideState, .unknown)
+        json = json.replacingOccurrences(of: "\"glide_cue\": \"first_few\"", with: "\"glide_cue\": \"on_sundays\"")
+        XCTAssertEqual(try decode().glideCue, .unknown)
     }
 
     func testTheMapLandsADropOnTheNearestSideOrNone() {
@@ -224,8 +229,8 @@ final class ControlClientTests: XCTestCase {
     /// (`requests_parse_by_op` in core/continuityd/src/control.rs).
     @MainActor
     func testTransfersFoldersAndRemoteControlRequests() async throws {
-        let arrived = expectation(description: "six requests")
-        arrived.expectedFulfillmentCount = 6
+        let arrived = expectation(description: "nine requests")
+        arrived.expectedFulfillmentCount = 9
         var requests: [String: [String: Any]] = [:]
         let server = try FakeContinuityd(token: "secret") { request in
             XCTAssertEqual(request["token"] as? String, "secret")
@@ -250,6 +255,9 @@ final class ControlClientTests: XCTestCase {
         model.openTransfer(photo, reveal: true)
         model.refreshNearby()
         model.cancelTransfer(photo)
+        model.media(.playPause, on: office)
+        model.setGlideCue(.firstFew)
+        model.send([URL(fileURLWithPath: "/tmp/a b.txt")], to: office)
         await fulfillment(of: [arrived], timeout: 5)
         server.stop()
 
@@ -260,6 +268,10 @@ final class ControlClientTests: XCTestCase {
         XCTAssertEqual(requests["open_transfer"]?["reveal"] as? Bool, true)
         XCTAssertEqual(requests["refresh_nearby"]?.keys.sorted(), ["op", "token"])
         XCTAssertEqual(requests["cancel_transfer"]?["id"] as? String, "t2")
+        XCTAssertEqual(requests["media"]?["device"] as? String, "office")
+        XCTAssertEqual(requests["media"]?["action"] as? String, "play_pause")
+        XCTAssertEqual(requests["set_glide_cue"]?["cue"] as? String, "first_few")
+        XCTAssertEqual(requests["send_files"]?["paths"] as? [String], ["/tmp/a b.txt"])
     }
 
     func testNotRunningWhenThereIsNoEndpoint() async {

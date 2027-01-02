@@ -19,7 +19,7 @@
 
 use continuity_crypto::TrustStore;
 use continuity_daemon::{EngineCommand, RemoteControlRole, SyncEvent};
-use continuity_proto::{Platform, ScreenEdge, ScreenLockOutcome, PROTOCOL_VERSION};
+use continuity_proto::{MediaCommand, NowPlayingInfo, Platform, ScreenEdge, ScreenLockOutcome, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -28,7 +28,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc::UnboundedSender;
 
 mod glide;
-pub use glide::{GlideReport, GlideState};
+pub use glide::{CueCounts, GlideCue, GlideReport, GlideState};
 
 /// How often the trust store file (and, on macOS, the privacy permissions)
 /// are checked for changes the tray never hears about as an event — a
@@ -104,6 +104,10 @@ pub enum ControlOp {
     GlideSetupSeen,
     /// Asks a placed device again that said no, or couldn't.
     AskForGlide { device: String },
+    /// When the edge of this screen lights up as the mouse crosses it.
+    SetGlideCue { cue: GlideCue },
+    /// Plays, pauses or skips what's playing on a connected device.
+    Media { device: String, action: MediaAction },
     /// Pairs with a nearby device, or reconnects a paired one.
     Connect { device: String },
     Disconnect { device: String },
@@ -140,6 +144,14 @@ pub enum ControlOp {
     /// macOS only: asks for a privacy permission — the system prompt the
     /// first time, System Settings at the right page after that.
     RequestPermission { permission: Permission },
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaAction {
+    PlayPause,
+    Next,
+    Previous,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq)]
@@ -184,6 +196,9 @@ pub struct Status {
     /// Whether the window's introduction to Glide was shown before, or a
     /// device has been placed without it.
     pub glide_setup_seen: bool,
+    /// When the edge of this screen lights up as the mouse crosses it.
+    /// `None` where it can't (Linux), and the windows leave the choice out.
+    pub glide_cue: Option<GlideCue>,
     /// Every transfer under way and the most recently finished ones, newest
     /// first.
     pub transfers: Vec<Transfer>,
@@ -307,6 +322,23 @@ pub struct PairedDevice {
     pub show_notifications: bool,
     /// The apps it has sent notifications from, sorted by name.
     pub notification_apps: Vec<NotificationApp>,
+    /// What's playing, or paused, on it right now.
+    pub now_playing: Option<NowPlaying>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct NowPlaying {
+    pub title: String,
+    pub artist: Option<String>,
+    pub is_playing: bool,
+}
+
+impl NowPlaying {
+    /// `None` when nothing is: a device says so with an empty snapshot.
+    fn from_info(info: &NowPlayingInfo) -> Option<Self> {
+        let text = |text: &Option<String>| text.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_string);
+        Some(Self { title: text(&info.title)?, artist: text(&info.artist), is_playing: info.is_playing })
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -348,6 +380,11 @@ pub struct AppSettings {
     pub glide_off: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub glide_setup_seen: bool,
+    #[serde(default, skip_serializing_if = "GlideCue::is_default")]
+    pub glide_cue: GlideCue,
+    /// How often that cue has been shown for each device.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub glide_cues_shown: HashMap<String, CueCounts>,
     /// The apps each device has sent notifications from, by device id, and
     /// which of them are muted here.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -463,6 +500,7 @@ struct Live {
     /// its icon.
     platforms: HashMap<String, Platform>,
     activity: Activity,
+    now_playing: HashMap<String, NowPlaying>,
     /// Transfers in the order they started. The finished ones are trimmed
     /// to `FINISHED_TRANSFERS_KEPT`, oldest finish first, by `finished`.
     transfers: Vec<Transfer>,
@@ -635,12 +673,12 @@ impl ControlState {
     }
 
     /// Along with a forgotten device (`None`: all of them) goes the record
-    /// of its apps.
-    pub fn forget_notification_apps(&self, device: Option<&str>) {
+    /// of its apps, and of the cues shown for it.
+    pub fn forget_records(&self, device: Option<&str>) {
         let mut settings = self.settings.lock().unwrap();
         let had_any = match device {
-            Some(device) => settings.notification_apps.remove(device).is_some(),
-            None => !std::mem::take(&mut settings.notification_apps).is_empty(),
+            Some(device) => settings.notification_apps.remove(device).is_some() | settings.glide_cues_shown.remove(device).is_some(),
+            None => !std::mem::take(&mut settings.notification_apps).is_empty() | !std::mem::take(&mut settings.glide_cues_shown).is_empty(),
         };
         if had_any {
             self.save_notification_apps(&settings);
@@ -757,6 +795,19 @@ impl ControlState {
             SyncEvent::ScreenLockRequested { outcome: ScreenLockOutcome::Done, .. } => live.activity.screen_locks += 1,
             SyncEvent::Disconnected { peer_id, .. } | SyncEvent::WasRevoked { peer_id, .. } => {
                 live.connected.remove(peer_id);
+                live.now_playing.remove(peer_id);
+            }
+            // Sent every second or two while something plays, mostly to say
+            // how far along it is, which the windows don't show.
+            SyncEvent::NowPlayingChanged { peer_id, info, .. } => {
+                let now = NowPlaying::from_info(info);
+                if live.now_playing.get(peer_id) == now.as_ref() {
+                    return;
+                }
+                match now {
+                    Some(now) => live.now_playing.insert(peer_id.clone(), now),
+                    None => live.now_playing.remove(peer_id),
+                };
             }
             SyncEvent::PeerDiscovered { device } => {
                 live.platforms.insert(device.id.clone(), device.platform);
@@ -766,7 +817,10 @@ impl ControlState {
                 live.platforms.insert(peer.id.clone(), peer.platform);
                 live.nearby.remove(&peer.id);
             }
-            SyncEvent::WasReset => live.connected.clear(),
+            SyncEvent::WasReset => {
+                live.connected.clear();
+                live.now_playing.clear();
+            }
             SyncEvent::PausedStateChanged { paused } => live.paused = *paused,
             SyncEvent::UnlockPermissionChanged { .. }
             | SyncEvent::RemoteControlAllowedChanged { .. }
@@ -785,14 +839,21 @@ impl ControlState {
         self.changed.notify_all();
     }
 
-    /// One transfer as the window lists it, while it's still listed — how
-    /// the tray names the device a received file came from.
+    /// The name of the device this computer's mouse is over at.
+    pub fn mouse_is_over_at(&self) -> Option<String> {
+        let live = self.live.lock().unwrap();
+        let over = live.glide.over.as_ref()?;
+        Some(live.connected.get(over).cloned().unwrap_or_else(|| "another device".to_string()))
+    }
+
     /// One line on the files on their way right now, for the tray — `None`
     /// when there aren't any. See `summarize_transfers`.
     pub fn transfer_summary(&self) -> Option<String> {
         summarize_transfers(&self.live.lock().unwrap().transfers)
     }
 
+    /// One transfer as the window lists it, while it's still listed — how
+    /// the tray names the device a received file came from.
     pub fn transfer(&self, id: &str) -> Option<Transfer> {
         self.live.lock().unwrap().transfers.iter().find(|t| t.id == id).cloned()
     }
@@ -886,9 +947,9 @@ impl ControlState {
         let trust = TrustStore::load(self.trust_path.clone())
             .map_err(|e| tracing::warn!("couldn't read the trust store for the Continuity window: {e}"))
             .ok();
-        let (shared_edges, glide_off, glide_setup_seen, notification_apps) = {
+        let (shared_edges, glide_off, glide_setup_seen, notification_apps, glide_cue) = {
             let settings = self.settings.lock().unwrap();
-            (settings.shared_edges.clone(), settings.glide_off, settings.glide_setup_seen || !settings.shared_edges.is_empty(), settings.notification_apps.clone())
+            (settings.shared_edges.clone(), settings.glide_off, settings.glide_setup_seen || !settings.shared_edges.is_empty(), settings.notification_apps.clone(), settings.glide_cue)
         };
         let live = self.live.lock().unwrap();
         let mut devices: Vec<PairedDevice> = trust
@@ -915,6 +976,7 @@ impl ControlState {
                             glide_detail,
                             show_notifications: trust.shows_notifications_from(&d.id),
                             notification_apps: notification_apps.get(&d.id).cloned().unwrap_or_default(),
+                            now_playing: live.now_playing.get(&d.id).cloned(),
                         }
                     })
                     .collect()
@@ -943,6 +1005,7 @@ impl ControlState {
             glide_enabled: !glide_off,
             glide_problem: live.glide.problem.clone(),
             glide_setup_seen,
+            glide_cue: Self::can_show_cues().then_some(glide_cue),
             transfers: live.transfers.iter().rev().cloned().collect(),
             about: self.about.clone(),
             activity: live.activity.clone(),
@@ -1020,6 +1083,15 @@ impl ControlState {
                 EngineCommand::SetGlideAllowed { peer_crypto_id: device, allowed }
             }
             ControlOp::GlideSetupSeen => return self.glide_setup_seen(),
+            ControlOp::SetGlideCue { cue } => return self.set_glide_cue(cue),
+            ControlOp::Media { device, action } => EngineCommand::SendMediaCommand {
+                peer_crypto_id: device,
+                command: match action {
+                    MediaAction::PlayPause => MediaCommand::PlayPause,
+                    MediaAction::Next => MediaCommand::Next,
+                    MediaAction::Previous => MediaCommand::Previous,
+                },
+            },
             ControlOp::AskForGlide { device } => {
                 paired(&device)?;
                 self.ask_for_glide(&device);
@@ -1306,6 +1378,7 @@ mod tests {
                         NotificationApp { id: "com.google.android.gm".into(), name: "Gmail".into(), muted: true },
                         NotificationApp { id: "com.whatsapp".into(), name: "WhatsApp".into(), muted: false },
                     ],
+                    now_playing: Some(NowPlaying { title: "Blue in Green".into(), artist: Some("Miles Davis".into()), is_playing: true }),
                 },
                 PairedDevice {
                     id: "office".into(),
@@ -1321,6 +1394,7 @@ mod tests {
                     glide_detail: None,
                     show_notifications: false,
                     notification_apps: vec![],
+                    now_playing: None,
                 },
             ],
             nearby: vec![NearbyDevice { id: "tab".into(), name: "Galaxy Tab S9".into(), platform: Platform::Android }],
@@ -1334,6 +1408,7 @@ mod tests {
             glide_enabled: true,
             glide_problem: None,
             glide_setup_seen: true,
+            glide_cue: Some(GlideCue::FirstFew),
             transfers,
             about: About {
                 protocol_version: 2,
@@ -1717,8 +1792,48 @@ mod tests {
         state.apply(ControlOp::SetShowNotifications { device: "phone".into(), show: true }, &tx).unwrap();
         assert!(matches!(rx.try_recv(), Ok(EngineCommand::SetShowNotifications { show: true, .. })));
 
-        state.forget_notification_apps(Some("phone"));
+        state.forget_records(Some("phone"));
         assert!(state.status().devices[0].notification_apps.is_empty());
+    }
+
+    #[test]
+    fn what_is_playing_shows_while_its_device_is_connected() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = state(&dir);
+        pair(&dir, "mac", "MacBook");
+        state.observe(&SyncEvent::Connected { peer: info("mac", "MacBook", Platform::MacOs) });
+        let playing = |title: Option<&str>, position_ms| SyncEvent::NowPlayingChanged {
+            peer_id: "mac".into(),
+            peer_name: "MacBook".into(),
+            info: NowPlayingInfo {
+                title: title.map(str::to_string),
+                artist: Some(" ".into()),
+                album: None,
+                artwork: vec![1],
+                is_playing: title.is_some(),
+                position_ms,
+                duration_ms: 9000,
+                volume_percent: None,
+            },
+        };
+        let now = || state.status().devices[0].now_playing.clone();
+        let generation = || state.live.lock().unwrap().generation;
+
+        state.observe(&playing(Some("Blue in Green"), 0));
+        assert_eq!(now(), Some(NowPlaying { title: "Blue in Green".into(), artist: None, is_playing: true }));
+        let before = generation();
+        state.observe(&playing(Some("Blue in Green"), 1500));
+        assert_eq!(generation(), before, "only further along: nothing to tell the windows");
+        state.observe(&playing(None, 0));
+        assert_eq!(now(), None, "stopped");
+        state.observe(&playing(Some("So What"), 0));
+        state.observe(&SyncEvent::Disconnected { peer_id: "mac".into(), peer_name: "MacBook".into() });
+        assert_eq!(now(), None, "gone");
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let op: ControlOp = serde_json::from_str(r#"{"op":"media","device":"mac","action":"play_pause"}"#).unwrap();
+        state.apply(op, &tx).unwrap();
+        assert!(matches!(rx.try_recv(), Ok(EngineCommand::SendMediaCommand { command: MediaCommand::PlayPause, .. })));
     }
 
     #[test]

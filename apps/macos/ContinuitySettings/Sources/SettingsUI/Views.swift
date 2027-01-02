@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The whole window: paired and nearby devices in the sidebar, the selected
 /// one's settings beside it — or, while Continuity isn't running, a way to
-/// start it. The toolbar's ⓘ opens `InfoView`.
+/// start it. Details, on the Settings page, opens `InfoView`.
 public struct RootView: View {
     @EnvironmentObject private var model: SettingsModel
     @Environment(\.legacyLayout) private var legacyLayout
@@ -21,12 +21,6 @@ public struct RootView: View {
                                 Label(status.paused ? "Resume Syncing" : "Pause Syncing", systemImage: status.paused ? "play.fill" : "pause.fill")
                             }
                             .help(status.paused ? "Resume syncing with your devices" : "Pause syncing with your devices")
-                            Button {
-                                model.showingInfo = true
-                            } label: {
-                                Label("About Continuity", systemImage: "info.circle")
-                            }
-                            .help("About Continuity, what it's done, and the permissions Glide and screen control need")
                         }
                     }
                     .sheet(isPresented: $model.showingInfo) {
@@ -83,8 +77,13 @@ struct Sidebar: View {
     var body: some View {
         List(selection: $model.selection) {
             Section {
-                Label(status.device.name, systemImage: status.device.platform.symbol)
-                    .tag(SidebarItem.thisDevice)
+                Label("Home", systemImage: "house")
+                    .tag(SidebarItem.home)
+                // Missing from a continuityd older than this window.
+                if status.transfers != nil {
+                    Label("Transfers", systemImage: "arrow.up.arrow.down")
+                        .tag(SidebarItem.transfers)
+                }
                 if status.canShareInput == true {
                     Label("Glide", systemImage: "cursorarrow.motionlines")
                         .tag(SidebarItem.glide)
@@ -102,6 +101,7 @@ struct Sidebar: View {
                         detail: device.connected ? "Connected" : "Not connected",
                         online: device.connected
                     )
+                    .takesFiles(for: device)
                     .tag(SidebarItem.device(device.id))
                 }
             }
@@ -129,6 +129,10 @@ struct Sidebar: View {
                     .help("Look for nearby devices again")
                     .accessibilityLabel("Look for nearby devices again")
                 }
+            }
+            Section {
+                Label("Settings", systemImage: "gearshape")
+                    .tag(SidebarItem.settings)
             }
         }
         .listStyle(.sidebar)
@@ -174,19 +178,25 @@ struct Detail: View {
         case .device(let id):
             if let device = model.device(id) {
                 DeviceView(device: device, status: status)
+                    // Another device's page starts folded, like this one did.
+                    .id(device.id)
             } else {
-                ThisDeviceView(status: status)
+                HomeView(status: status)
             }
         case .nearby(let id):
             if let device = model.nearbyDevice(id) {
                 NearbyView(device: device)
             } else {
-                ThisDeviceView(status: status)
+                HomeView(status: status)
             }
         case .glide where status.canShareInput == true:
             GlideView(status: status)
-        case .thisDevice, .glide, nil:
-            ThisDeviceView(status: status)
+        case .transfers:
+            TransfersView(transfers: status.transfers ?? [])
+        case .settings:
+            SettingsView(status: status)
+        case .home, .glide, nil:
+            HomeView(status: status)
         }
     }
 }
@@ -236,41 +246,66 @@ struct PermissionNotice: View {
     }
 }
 
-struct ThisDeviceView: View {
+struct TransfersView: View {
+    let transfers: [Transfer]
+
+    var body: some View {
+        Page {
+            TransfersSection(transfers: transfers)
+        }
+        .navigationTitle("Continuity")
+        .navigationSubtitle("Transfers")
+    }
+}
+
+/// Everything about this Mac rather than one device.
+struct SettingsView: View {
     @EnvironmentObject private var model: SettingsModel
     let status: Status
     @State private var confirmingForgetAll = false
 
     var body: some View {
         Page {
-            PageSection {
-                Header(
-                    symbol: status.device.platform.symbol,
-                    tint: .accentColor,
-                    title: status.device.name,
-                    subtitle: "This \(status.device.platform.displayName) · Continuity \(status.device.version)"
-                )
-            }
             if !status.missingPermissions.isEmpty {
                 PageSection {
                     PermissionNotice(missing: status.missingPermissions)
                 }
             }
-            PageSection {
+            PageSection(title: "Syncing") {
                 ToggleRow(
                     title: "Pause syncing",
                     detail: "Stops clipboard sync and new connections until you resume. Devices that are already connected stay connected.",
                     isOn: Binding(get: { status.paused }, set: { model.setPaused($0) })
                 )
             }
-            // Missing from a continuityd older than this window.
-            if let transfers = status.transfers {
-                TransfersSection(transfers: transfers)
-            }
-            PageSection {
+            PageSection(title: "Received Files") {
                 ReceivedFilesRow(path: status.receivedFilesDir)
-            } footer: {
-                Text("Files your devices send to this Mac are saved here.")
+            }
+            PageSection(title: "About") {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Continuity \(status.device.version)")
+                        Text("How to use it, what it has done, the permissions it needs, and this Mac's ID.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Button("Details") { model.showingInfo = true }
+                }
+                if status.about?.logFile != nil {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Something wrong?")
+                            Text("Attach the log when you report it.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button("Show Log") { model.showLogFile() }
+                        Button("Report a Problem") { model.openPage("issues/new") }
+                    }
+                }
             }
             PageSection {
                 Button("Forget All Devices…", role: .destructive) { confirmingForgetAll = true }
@@ -280,7 +315,7 @@ struct ThisDeviceView: View {
             }
         }
         .navigationTitle("Continuity")
-        .navigationSubtitle(status.device.name)
+        .navigationSubtitle("Settings")
         .confirmationDialog(
             "Forget all \(status.devices.count) paired devices?",
             isPresented: $confirmingForgetAll,
@@ -328,6 +363,7 @@ struct DeviceView: View {
     @State private var confirmingForget = false
     @State private var confirmingRemoteControl = false
     @State private var confirmingUnlock = false
+    @State private var showingAllowed = false
 
     private var platform: Platform { device.platform ?? .unknown }
 
@@ -343,20 +379,13 @@ struct DeviceView: View {
     var body: some View {
         Page {
             PageSection {
-                Header(
-                    symbol: platform.symbol,
-                    tint: device.connected ? .green : .secondary,
-                    title: device.name,
-                    subtitle: device.connected ? "\(platform.displayName) · connected" : "\(platform.displayName) · not connected"
-                )
                 HStack(spacing: 10) {
-                    Button {
-                        model.sendFiles(to: device)
-                    } label: {
-                        Label("Send Files…", systemImage: "paperplane")
-                    }
-                    .primaryActionStyle()
-                    .disabled(!device.connected)
+                    Header(
+                        symbol: platform.symbol,
+                        tint: device.connected ? .green : .secondary,
+                        title: device.name,
+                        subtitle: device.connected ? "\(platform.displayName) · connected" : "\(platform.displayName) · not connected"
+                    )
                     if device.connected {
                         Button("Disconnect") { model.disconnect(device.id) }
                             .secondaryActionStyle()
@@ -365,96 +394,102 @@ struct DeviceView: View {
                             .secondaryActionStyle()
                     }
                 }
+                DeviceActions(device: device, status: status)
             }
-            // Its files on their way, where Send Files… was clicked.
-            let theirs = status.transfers(with: device)
-            if !theirs.isEmpty {
-                TransfersSection(transfers: theirs)
-            }
-            if status.canShareInput(with: device) || status.canControl(device) {
-                PageSection(title: "Use \(device.name) from This \(here)") {
-                    if status.canShareInput(with: device) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Glide")
-                                Text("When it's next to you: this \(here)'s mouse and keyboard, on its screen. Click the side it's on.")
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            GlidePicker(device: device, status: status, edge: device.sharedEdge)
-                            if device.sharedEdge != nil {
-                                GlideStatusRow(device: device, status: status)
-                            }
+            if let playing = device.nowPlaying {
+                PageSection {
+                    HStack(spacing: 12) {
+                        Image(systemName: "music.note")
+                            .font(.title3)
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(playing.title).lineLimit(1)
+                            Text("\(playing.artist.map { "\($0) · " } ?? "")\(playing.isPlaying ? "playing" : "paused") on \(device.name)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
-                    }
-                    if status.canControl(device) {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("See its screen")
-                                Text("When it's somewhere else: its screen in a window here. It asks whoever's at it first, unless it already lets this \(here) in.")
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 8)
-                            Button("Open Screen…") { model.requestRemoteControl(device) }
-                                .accessibilityLabel("Open \(device.name)'s screen")
-                        }
+                        Spacer(minLength: 8)
+                        MediaButton(device: device, action: .previous, symbol: "backward.fill", label: "Previous")
+                        MediaButton(device: device, action: .playPause, symbol: playing.isPlaying ? "pause.fill" : "play.fill", label: playing.isPlaying ? "Pause" : "Play")
+                        MediaButton(device: device, action: .next, symbol: "forward.fill", label: "Next")
                     }
                 }
             }
+            // Its files on their way, and the last two that finished.
+            let theirs = status.transfers(with: device)
+            if !theirs.isEmpty {
+                PageSection(title: "Transfers") {
+                    // One row of the form, not one each: as the page grew, the
+                    // form gave looped rows their average height and cut the
+                    // taller ones off.
+                    VStack(spacing: 10) {
+                        ForEach(theirs) { transfer in
+                            if transfer.id != theirs.first?.id { Divider() }
+                            TransferRow(transfer: transfer)
+                        }
+                    }
+                } footer: {
+                    Button("See all transfers") { model.selection = .transfers }
+                        .buttonStyle(.link)
+                        .foregroundColor(.accentColor)
+                }
+            }
             if status.canBeControlled || status.canBeUnlocked {
-                PageSection(title: "What \(device.name) Can Do Here") {
-                    if status.canShareInput(with: device), device.platform != .android {
-                        ToggleRow(
-                            title: "Allow Glide",
-                            detail: device.remoteControlAllowed
-                                ? "Included in seeing and controlling this \(here), below."
-                                : "Its mouse and keyboard can come here without asking. It never sees this screen.",
-                            isOn: Binding(
-                                get: { device.glideAllowed == true },
-                                set: { model.setGlideAllowed(device, $0) }
+                PageSection {
+                    FoldRow(title: "What \(device.name) can do here", detail: status.allowedSummary(device, here: here), isOpen: $showingAllowed)
+                    if showingAllowed {
+                        if status.canShareInput(with: device), device.platform != .android {
+                            ToggleRow(
+                                title: "Allow Glide",
+                                detail: device.remoteControlAllowed
+                                    ? "Included in seeing and controlling this \(here), below."
+                                    : "Its mouse and keyboard can come here without asking. It never sees this screen.",
+                                isOn: Binding(
+                                    get: { device.glideAllowed == true },
+                                    set: { model.setGlideAllowed(device, $0) }
+                                )
                             )
-                        )
-                        .disabled(device.remoteControlAllowed)
-                    }
-                    if status.canBeControlled {
-                        ToggleRow(
-                            title: "See and control this \(here) without asking",
-                            detail: device.remoteControlAllowed
-                                ? "\(device.name) can see this screen and use its keyboard and mouse whenever it asks."
-                                : "This \(here) asks you first each time.",
-                            isOn: Binding(
-                                get: { device.remoteControlAllowed },
-                                set: { allowed in
-                                    if allowed {
-                                        confirmingRemoteControl = true
-                                    } else {
-                                        model.setRemoteControlAllowed(device, false)
+                            .disabled(device.remoteControlAllowed)
+                        }
+                        if status.canBeControlled {
+                            ToggleRow(
+                                title: "See and control this \(here) without asking",
+                                detail: device.remoteControlAllowed
+                                    ? "\(device.name) can see this screen and use its keyboard and mouse whenever it asks."
+                                    : "This \(here) asks you first each time.",
+                                isOn: Binding(
+                                    get: { device.remoteControlAllowed },
+                                    set: { allowed in
+                                        if allowed {
+                                            confirmingRemoteControl = true
+                                        } else {
+                                            model.setRemoteControlAllowed(device, false)
+                                        }
                                     }
-                                }
+                                )
                             )
-                        )
-                    }
-                    if status.canBeUnlocked {
-                        ToggleRow(
-                            title: "Unlock this \(here)",
-                            detail: "You're notified every time it's used. Locking never needs permission.",
-                            isOn: Binding(
-                                get: { device.unlockAllowed },
-                                set: { allowed in
-                                    if allowed {
-                                        confirmingUnlock = true
-                                    } else {
-                                        model.setUnlockAllowed(device, false)
+                        }
+                        if status.canBeUnlocked {
+                            ToggleRow(
+                                title: "Unlock this \(here)",
+                                detail: "You're notified every time it's used. Locking never needs permission.",
+                                isOn: Binding(
+                                    get: { device.unlockAllowed },
+                                    set: { allowed in
+                                        if allowed {
+                                            confirmingUnlock = true
+                                        } else {
+                                            model.setUnlockAllowed(device, false)
+                                        }
                                     }
-                                }
+                                )
                             )
-                        )
-                    }
-                    if status.canBeControlled, !status.missingPermissions.isEmpty {
-                        PermissionNotice(missing: status.missingPermissions)
+                        }
+                        if status.canBeControlled, !status.missingPermissions.isEmpty {
+                            PermissionNotice(missing: status.missingPermissions)
+                        }
                     }
                 }
             }
@@ -463,8 +498,8 @@ struct DeviceView: View {
                     ToggleRow(
                         title: "Show \(device.name)'s notifications",
                         detail: device.showNotifications == true
-                            ? "They're sent while both are connected, for the apps chosen on \(device.name): open Continuity there and choose Notifications in its menu."
-                            : "Then choose this \(here), and which apps to share, on \(device.name): open Continuity there and choose Notifications in its menu.",
+                            ? "For the apps chosen on \(device.name): open Continuity there and choose Notifications."
+                            : "Then choose this \(here), and which apps to share, on \(device.name): open Continuity there and choose Notifications.",
                         isOn: Binding(
                             get: { device.showNotifications == true },
                             set: { model.setShowNotifications(device, $0) }
@@ -481,6 +516,7 @@ struct DeviceView: View {
                 Text("Paired \(Date(timeIntervalSince1970: TimeInterval(device.pairedAtUnix)).formatted(date: .long, time: .omitted))")
             }
         }
+        .takesFiles(for: device)
         .navigationTitle("Continuity")
         .navigationSubtitle(device.name)
         .confirmationDialog("Let \(device.name) control this \(here) without asking?", isPresented: $confirmingRemoteControl, titleVisibility: .visible) {
@@ -504,7 +540,6 @@ struct DeviceView: View {
 struct NearbyView: View {
     @EnvironmentObject private var model: SettingsModel
     let device: NearbyDevice
-    @State private var requested = false
 
     var body: some View {
         Page {
@@ -516,14 +551,13 @@ struct NearbyView: View {
                     subtitle: "\(device.platform.displayName) nearby · not paired"
                 )
                 Button {
-                    requested = true
-                    model.connect(device.id)
+                    model.pair(device)
                 } label: {
                     Label("Pair…", systemImage: "link")
                 }
                 .primaryActionStyle()
             } footer: {
-                Text(requested
+                Text(model.pairing.contains(device.id)
                     ? "Compare the codes on both devices, and confirm on each only if they match."
                     : "Pairing shows a code on both devices. Confirm on each only if the codes match.")
             }
@@ -542,7 +576,7 @@ struct TransfersSection: View {
     var body: some View {
         PageSection(title: "Transfers") {
             if transfers.isEmpty {
-                Text("Files you send or receive show up here.")
+                Text("Drop files on a device to send them. Files you send or receive show up here.")
                     .foregroundStyle(.secondary)
             }
             ForEach(transfers) { transfer in

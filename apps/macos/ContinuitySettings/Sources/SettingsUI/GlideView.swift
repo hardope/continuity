@@ -359,9 +359,7 @@ private extension View {
 struct GlideView: View {
     @EnvironmentObject private var model: SettingsModel
     let status: Status
-    @State private var selected: String?
-
-    private var device: PairedDevice? { status.glideDevices.first { $0.id == selected } }
+    private var device: PairedDevice? { status.glideDevices.first { $0.id == model.glideDevice } }
 
     var body: some View {
         Page {
@@ -389,7 +387,7 @@ struct GlideView: View {
                     Text("Pair a computer or an Android phone, and it appears here to be placed.")
                         .foregroundStyle(.secondary)
                 } else {
-                    GlideMap(status: status, selected: $selected)
+                    GlideMap(status: status, selected: $model.glideDevice)
                     if let device {
                         GlideStatusRow(device: device, status: status)
                     }
@@ -407,11 +405,32 @@ struct GlideView: View {
                         .disabled(status.glideDevices.isEmpty)
                 }
             }
+            if let cue = status.glideCue {
+                PageSection {
+                    VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Light up the edge when the mouse crosses")
+                            Text("A short glow on this screen. The first few times, it also says how to come back.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Picker("Light up the edge when the mouse crosses", selection: Binding(get: { cue }, set: { model.setGlideCue($0) })) {
+                            Text("Always").tag(GlideCue.always)
+                            Text("First few times").tag(GlideCue.firstFew)
+                            Text("Never").tag(GlideCue.never)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                }
+            }
         }
         .navigationTitle("Continuity")
         .navigationSubtitle("Glide")
         .onAppear {
-            selected = selected ?? status.firstGlideDevice?.id
+            model.glideDevice = device?.id ?? status.firstGlideDevice?.id
             if status.glideSetupSeen == false, !status.glideDevices.isEmpty {
                 model.showingGlideSetup = true
             }
@@ -621,7 +640,7 @@ public struct GlideSetupView: View {
         let back = "It comes straight back to this Mac, wherever it was."
         guard let device else { return back }
         if device.platform == .android {
-            return "\(back) Before the first crossing, turn on Glide in Continuity's menu on \(device.name)."
+            return "\(back) Before the first crossing, turn on Glide in Continuity on \(device.name)."
         }
         return "\(back) The first time, \(device.name) asks whether to allow it."
     }

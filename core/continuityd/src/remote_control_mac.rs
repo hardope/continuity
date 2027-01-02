@@ -186,7 +186,7 @@ impl Default for MacRemoteControlHost {
 
 impl RemoteControlHost for MacRemoteControlHost {
     fn inject(&self, event: InputEventKind) {
-        crate::input_share::note_remote_input();
+        crate::input_share::note_remote_input(&event);
         if let InputEventKind::MouseMove { x, y } = event {
             *self.last_cursor.lock().unwrap() = Some((x, y));
         }

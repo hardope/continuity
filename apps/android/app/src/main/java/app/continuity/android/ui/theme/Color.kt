@@ -27,5 +27,5 @@ val DarkOnSurfaceVariant = Color(0xFFC3C6CF)
 
 val SuccessGreen = Color(0xFF2E7D32)
 val SuccessGreenDark = Color(0xFF8BD98F)
-val WarningAmber = Color(0xFFB26A00)
+val WarningAmber = Color(0xFF8F5200)
 val WarningAmberDark = Color(0xFFFFC978)

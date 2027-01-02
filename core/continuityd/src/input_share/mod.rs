@@ -73,7 +73,7 @@ use continuity_daemon::{EngineCommand, RemoteControlRole, SyncEvent};
 use continuity_proto::{InputEventKind, MouseButton as ProtoMouseButton, Platform, ScreenEdge, ScreenSize};
 use crate::control::GlideReport;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tao::keyboard::KeyCode;
@@ -127,8 +127,31 @@ fn clock() -> u64 {
 /// Called by this computer's remote-control host for every event another
 /// computer has it inject: while those arrive, the cursor here is being
 /// driven from over there, and never crosses over on its own account.
-pub(crate) fn note_remote_input() {
+pub(crate) fn note_remote_input(event: &InputEventKind) {
     REMOTE_INPUT_AT.store(clock(), Ordering::Relaxed);
+    // A computer sharing its mouse places the pointer once, on arriving
+    // (`Shared::grab`), and only moves it after that; one looking at this
+    // screen places it with every move.
+    if let InputEventKind::MouseMove { x, y } = event {
+        if !SCREEN_SHOWN.load(Ordering::Relaxed) {
+            if let Some(arrived) = ON_ARRIVAL.get() {
+                arrived(*x, *y);
+            }
+        }
+    }
+}
+
+/// Whether another computer is looking at this one's screen.
+static SCREEN_SHOWN: AtomicBool = AtomicBool::new(false);
+
+type OnArrival = Box<dyn Fn(f64, f64) + Send + Sync>;
+
+static ON_ARRIVAL: OnceLock<OnArrival> = OnceLock::new();
+
+/// Has `callback` told where on this screen (0 to 1 each way) another
+/// computer's mouse arrives.
+pub fn set_on_arrival(callback: OnArrival) {
+    let _ = ON_ARRIVAL.set(callback);
 }
 
 fn driven_from_elsewhere() -> bool {
@@ -164,6 +187,17 @@ pub(crate) enum LocalInput {
     /// `None` for a key `KEY_CODES` doesn't know — still swallowed while
     /// the mouse is over there, just not forwarded.
     Key { key: Option<KeyCode>, down: bool },
+}
+
+/// This computer's mouse just went over to `peer_id`.
+pub(crate) struct Crossing {
+    pub peer_id: String,
+    pub name: String,
+    pub edge: ScreenEdge,
+    /// How far along that edge, from 0 to 1.
+    pub along: f64,
+    /// Where it left this screen, in the backend's coordinates.
+    pub at: Point,
 }
 
 /// What's known about a computer placed at an edge, once its session is up.
@@ -235,6 +269,10 @@ struct State {
     /// ready (`InputSharingReady`). **Real complaint fixed here**: a no was
     /// put to the same person again at every reconnect.
     declined: HashSet<String>,
+    /// See `InputShare::take_crossing`.
+    crossing: Option<Crossing>,
+    /// Sessions in which another computer is looking at this screen.
+    screen_shown: HashSet<String>,
     /// Placed devices that turned this one away, and why.
     blocked: HashMap<String, String>,
 }
@@ -271,6 +309,11 @@ impl InputShare {
             blocked: state.blocked.iter().filter(|(id, _)| placed(id)).map(|(id, why)| (id.clone(), why.clone())).collect(),
             problem: if state.placements.is_empty() { None } else { state.problem.clone() },
         }
+    }
+
+    /// The last crossing nobody has taken yet, for the cue at the edge.
+    pub(crate) fn take_crossing(&self) -> Option<Crossing> {
+        self.shared.state.lock().unwrap().crossing.take()
     }
 
     /// Asks `peer_id` again, this user having said so.
@@ -334,6 +377,16 @@ impl InputShare {
     pub fn observe(&self, event: &SyncEvent) {
         let shared = &self.shared;
         let mut state = shared.state.lock().unwrap();
+        match event {
+            SyncEvent::RemoteControlSessionStarted { session_id, role: RemoteControlRole::Controlled, screen: true, .. } => {
+                state.screen_shown.insert(session_id.clone());
+            }
+            SyncEvent::RemoteControlSessionEnded { session_id, .. } => {
+                state.screen_shown.remove(session_id);
+            }
+            _ => {}
+        }
+        SCREEN_SHOWN.store(!state.screen_shown.is_empty(), Ordering::Relaxed);
         match event {
             SyncEvent::Connected { peer } => {
                 state.platforms.insert(peer.id.clone(), peer.platform);
@@ -697,6 +750,7 @@ impl Shared {
         let left_at = self.backend.screen().map_or(at, |bounds| point_on_edge(bounds, edge, position));
         self.backend.grabbed(left_at);
         tracing::info!("keyboard and mouse now go to '{}' (left through the {edge:?} edge at {position:.2})", target.name);
+        state.crossing = Some(Crossing { peer_id: peer_id.clone(), name: target.name, edge, along: position, at: left_at });
         state.grab = Some(Grab {
             peer_id,
             keyboard: KeyboardForwarder::new(KeyTranslator::new(cfg!(target_os = "macos"), target.platform)),
@@ -974,7 +1028,7 @@ mod tests {
 
     #[test]
     fn injected_input_counts_as_driven_for_a_moment() {
-        note_remote_input();
+        note_remote_input(&InputEventKind::MouseMoveRelative { dx: 1.0, dy: 0.0 });
         assert!(driven_from_elsewhere());
         REMOTE_INPUT_AT.store(clock().saturating_sub(REMOTE_INPUT_QUIET.as_millis() as u64 + 1), Ordering::Relaxed);
         assert!(!driven_from_elsewhere(), "quiet long enough");

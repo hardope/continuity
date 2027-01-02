@@ -20,7 +20,8 @@
         "notification_apps": [
           { "id": "com.google.android.gm", "name": "Gmail", "muted": true },
           { "id": "com.whatsapp", "name": "WhatsApp", "muted": false }
-        ]
+        ],
+        "now_playing": { "title": "Blue in Green", "artist": "Miles Davis", "is_playing": true }
       },
       {
         "id": "office",
@@ -35,7 +36,8 @@
         "glide_state": null,
         "glide_detail": null,
         "show_notifications": false,
-        "notification_apps": []
+        "notification_apps": [],
+        "now_playing": null
       }
     ],
     "nearby": [{ "id": "tab", "name": "Galaxy Tab S9", "platform": "android" }],
@@ -49,6 +51,7 @@
     "glide_enabled": true,
     "glide_problem": null,
     "glide_setup_seen": true,
+    "glide_cue": "first_few",
     "transfers": [
       {
         "id": "t4",

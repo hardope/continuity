@@ -6,18 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,7 +20,6 @@ import app.continuity.android.InputSharing
 
 /** Whether computers can use this phone with their keyboard and mouse, and
  * which. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InputSharingScreen(snackbarHostState: SnackbarHostState, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -41,20 +29,7 @@ internal fun InputSharingScreen(snackbarHostState: SnackbarHostState, onBack: ()
     val peers by ContinuityStore.inputPeers.collectAsStateWithLifecycle()
     val devices by ContinuityStore.devices.collectAsStateWithLifecycle()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Glide") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
+    Page("Glide", snackbarHostState, onBack) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -81,7 +56,7 @@ internal fun InputSharingScreen(snackbarHostState: SnackbarHostState, onBack: ()
                 item { SectionTitle("Computers that can use this phone") }
                 // One not seen since the app started is listed: what it is
                 // isn't known yet.
-                val listed = peers.values.filter { devices[it.id]?.isDesktop != false }.sortedBy { it.name.lowercase() }
+                val listed = peers.values.filter { mayBeComputer(devices[it.id]) }.sortedBy { it.name.lowercase() }
                 if (listed.isEmpty()) {
                     item { Hint("Pair a computer first, and it appears here.") }
                 }

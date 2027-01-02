@@ -2,8 +2,10 @@ import AppKit
 import Foundation
 
 public enum SidebarItem: Hashable {
-    case thisDevice
+    case home
+    case transfers
     case glide
+    case settings
     case device(String)
     case nearby(String)
 }
@@ -27,13 +29,17 @@ public final class SettingsModel: ObservableObject {
 
     @Published public private(set) var status: Status?
     @Published public private(set) var connection: Connection = .connecting
-    @Published public var selection: SidebarItem? = .thisDevice
+    @Published public var selection: SidebarItem? = .home
     @Published public var problem: Problem?
     /// The ⓘ panel: about Continuity, what it's done, the permissions remote
     /// control needs.
     @Published public var showingInfo = false
 
     @Published public var showingGlideSetup = false
+    /// The device chosen on the Glide page.
+    @Published public var glideDevice: String?
+    /// Nearby devices asked to pair since the window opened.
+    @Published public private(set) var pairing: Set<String> = []
 
     private let client: ControlClient?
     private var watcher: LineConnection?
@@ -134,6 +140,30 @@ public final class SettingsModel: ObservableObject {
         perform(["op": "set_glide_allowed", "device": device.id, "allowed": allowed])
     }
 
+    public func setGlideCue(_ cue: GlideCue) {
+        status?.glideCue = cue
+        perform(["op": "set_glide_cue", "cue": cue.rawValue])
+    }
+
+    /// The Glide page, with `device` chosen on it.
+    public func openGlide(for device: PairedDevice) {
+        glideDevice = device.id
+        selection = .glide
+    }
+
+    public enum MediaAction: String {
+        case playPause = "play_pause"
+        case next, previous
+    }
+
+    /// Plays, pauses or skips what's playing on a device.
+    public func media(_ action: MediaAction, on device: PairedDevice) {
+        if action == .playPause {
+            update(device.id) { $0.nowPlaying?.isPlaying.toggle() }
+        }
+        perform(["op": "media", "device": device.id, "action": action.rawValue])
+    }
+
     /// Asks a placed device again that said no, or couldn't.
     public func askForGlide(_ device: PairedDevice) {
         perform(["op": "ask_for_glide", "device": device.id])
@@ -152,6 +182,11 @@ public final class SettingsModel: ObservableObject {
         perform(["op": "connect", "device": id])
     }
 
+    public func pair(_ device: NearbyDevice) {
+        pairing.insert(device.id)
+        connect(device.id)
+    }
+
     public func disconnect(_ id: String) {
         perform(["op": "disconnect", "device": id])
     }
@@ -164,13 +199,13 @@ public final class SettingsModel: ObservableObject {
 
     public func forget(_ device: PairedDevice) {
         if selection == .device(device.id) {
-            selection = .thisDevice
+            selection = .home
         }
         perform(["op": "forget", "device": device.id])
     }
 
     public func forgetAll() {
-        selection = .thisDevice
+        selection = .home
         perform(["op": "reset"])
     }
 
@@ -182,7 +217,13 @@ public final class SettingsModel: ObservableObject {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-        perform(["op": "send_files", "device": device.id, "paths": panel.urls.map(\.path)])
+        send(panel.urls, to: device)
+    }
+
+    /// Sends files dropped on a device, or chosen for it. continuityd
+    /// leaves folders out.
+    public func send(_ files: [URL], to device: PairedDevice) {
+        perform(["op": "send_files", "device": device.id, "paths": files.map(\.path)])
     }
 
     /// Asks a connected computer to let this Mac control it. It asks
@@ -235,6 +276,11 @@ public final class SettingsModel: ObservableObject {
     /// cancelled.
     public func cancelTransfer(_ transfer: Transfer) {
         perform(["op": "cancel_transfer", "id": transfer.id])
+    }
+
+    /// A page of the project on GitHub, in the browser.
+    public func openPage(_ page: String) {
+        NSWorkspace.shared.open(URL(string: "https://github.com/hardope/continuity/\(page)")!)
     }
 
     /// Selects the log in Finder — what to attach to a bug report.
@@ -331,9 +377,9 @@ public final class SettingsModel: ObservableObject {
         // The selected device may have just been forgotten, or paired.
         switch selection {
         case .device(let id) where device(id) == nil:
-            selection = .thisDevice
+            selection = .home
         case .nearby(let id) where nearbyDevice(id) == nil:
-            selection = status.devices.contains { $0.id == id } ? .device(id) : .thisDevice
+            selection = status.devices.contains { $0.id == id } ? .device(id) : .home
         default:
             break
         }

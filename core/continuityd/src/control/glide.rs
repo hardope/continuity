@@ -36,6 +36,36 @@ pub enum GlideState {
     NotConnected,
 }
 
+/// When the edge of this screen lights up as the mouse crosses it (see
+/// cue.rs).
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum GlideCue {
+    Always,
+    /// The first `CUES_SHOWN` times for each device, each way: enough to
+    /// learn what it means, then out of the way.
+    #[default]
+    FirstFew,
+    Never,
+}
+
+impl GlideCue {
+    pub(super) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+const CUES_SHOWN: u32 = 3;
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct CueCounts {
+    /// This computer's mouse going over there.
+    pub leaving: u32,
+    /// Its mouse arriving here.
+    pub arriving: u32,
+}
+
 /// What the input sharing knows, as it last said (`InputShare::report`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GlideReport {
@@ -127,6 +157,66 @@ impl AppSettings {
 }
 
 impl ControlState {
+    /// Whether this computer can draw over other apps, which the cue needs.
+    /// A Wayland app can't put a window at a screen's edge.
+    pub(super) fn can_show_cues() -> bool {
+        Self::can_share_input() && !cfg!(target_os = "linux")
+    }
+
+    /// Choosing First few times starts the count again.
+    pub(super) fn set_glide_cue(&self, cue: GlideCue) -> Result<(), String> {
+        if !Self::can_show_cues() {
+            return Err("This computer can't light up the edge of the screen.".to_string());
+        }
+        self.change_settings(|settings| {
+            if settings.glide_cue != cue {
+                settings.glide_cues_shown.clear();
+            }
+            settings.glide_cue = cue;
+        })?;
+        self.bump();
+        Ok(())
+    }
+
+    /// The mouse is crossing to `peer`, or from it: whether the edge lights
+    /// up, and if so whether it says what's going on as well (only ever the
+    /// first few times). Counts it as shown.
+    #[cfg_attr(any(not(feature = "remote-control"), target_os = "linux"), allow(dead_code))]
+    pub fn take_cue(&self, peer: &str, arriving: bool) -> Option<bool> {
+        let cue = self.settings.lock().unwrap().glide_cue;
+        if cue == GlideCue::Never {
+            return None;
+        }
+        let mut new = false;
+        let counted = self.change_settings(|settings| {
+            let counts = settings.glide_cues_shown.get(peer).copied().unwrap_or_default();
+            new = if arriving { counts.arriving } else { counts.leaving } < CUES_SHOWN;
+            if new {
+                let counts = settings.glide_cues_shown.entry(peer.to_string()).or_default();
+                *(if arriving { &mut counts.arriving } else { &mut counts.leaving }) += 1;
+            }
+        });
+        if let Err(e) = counted {
+            tracing::debug!("couldn't count a Glide cue: {e}");
+        }
+        (new || cue == GlideCue::Always).then_some(new)
+    }
+
+    /// The edge another computer's mouse just arrived at, from where it put
+    /// the pointer (0 to 1 each way), and the device placed there. In a
+    /// corner, the edge with a device wins.
+    #[cfg_attr(any(not(feature = "remote-control"), target_os = "linux"), allow(dead_code))]
+    pub fn arrival_edge(&self, x: f64, y: f64) -> Option<(ScreenEdge, Option<String>)> {
+        let near = |gap: f64| gap < 0.02;
+        let mut edges = vec![(x, ScreenEdge::Left), (1.0 - x, ScreenEdge::Right), (y, ScreenEdge::Top), (1.0 - y, ScreenEdge::Bottom)];
+        edges.retain(|(gap, _)| near(*gap));
+        edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let placed = self.active_edges();
+        let at = |edge: ScreenEdge| placed.iter().find(|(_, at)| **at == edge).map(|(id, _)| id.clone());
+        let taken = edges.iter().find_map(|(_, edge)| Some((*edge, Some(at(*edge)?))));
+        taken.or_else(|| edges.first().map(|(_, edge)| (*edge, None)))
+    }
+
     /// Which edge each device is placed at right now — none while Glide is
     /// off, which keeps the layout for later.
     #[cfg_attr(not(feature = "remote-control"), allow(dead_code))]
@@ -542,6 +632,44 @@ mod tests {
             }
         }
         panic!("the two computers never stopped talking about their layouts");
+    }
+
+    #[test]
+    #[cfg(all(feature = "remote-control", not(target_os = "linux")))]
+    fn the_cue_shows_the_first_few_times_unless_told_otherwise() {
+        let a = computer("a", &["b", "c"]);
+        let cues = |peer: &str, arriving| (0..5).map(|_| a.control.take_cue(peer, arriving)).collect::<Vec<_>>();
+        let choose = |cue| a.control.apply(ControlOp::SetGlideCue { cue }, &a.commands).unwrap();
+        let (shown, over) = (Some(true), None);
+        assert_eq!(a.control.status().glide_cue, Some(GlideCue::FirstFew));
+        assert_eq!(cues("b", false), [shown, shown, shown, over, over]);
+        assert_eq!(cues("b", true), [shown, shown, shown, over, over], "its mouse coming here is counted apart");
+        assert_eq!(cues("c", false), [shown, shown, shown, over, over], "and so is each device");
+        choose(GlideCue::FirstFew);
+        assert_eq!(cues("b", false), [over; 5], "choosing what's already chosen changes nothing");
+
+        choose(GlideCue::Always);
+        assert_eq!(cues("b", false), [shown, shown, shown, Some(false), Some(false)], "always the glow, the label only at first");
+        choose(GlideCue::Never);
+        assert_eq!(cues("b", false), [over; 5]);
+        choose(GlideCue::FirstFew);
+        assert_eq!(cues("b", false)[0], shown, "chosen again, it starts again");
+
+        let saved = AppSettings::load(&a.trust.with_file_name("settings.json"));
+        assert_eq!(saved.glide_cues_shown["b"], CueCounts { leaving: 3, arriving: 0 });
+        a.control.forget_records(Some("b"));
+        assert_eq!(cues("b", false)[0], shown, "forgotten with its device");
+    }
+
+    #[test]
+    #[cfg(feature = "remote-control")]
+    fn a_mouse_arrives_at_the_edge_its_computer_is_placed_at() {
+        let a = computer("a", &["b"]);
+        assert_eq!(a.control.arrival_edge(0.003, 0.4), Some((Left, None)));
+        assert_eq!(a.control.arrival_edge(0.5, 0.5), None, "not at an edge");
+        a.place("b", Some(Left));
+        assert_eq!(a.control.arrival_edge(0.003, 0.0), Some((Left, Some("b".to_string()))), "in the corner, not the top");
+        assert_eq!(a.control.arrival_edge(0.4, 0.998), Some((Bottom, None)));
     }
 
     fn ready(computer: &Computer, peer: &str) -> GlideState {

@@ -126,6 +126,8 @@ svg { display: block; flex: none; }
 #sidebar {
   width: 248px;
   flex: none;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   padding: 12px 8px 16px;
   background: var(--sidebar);
@@ -144,6 +146,7 @@ svg { display: block; flex: none; }
 .group-title .btn { width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--muted); }
 .group-title .btn:hover { background: var(--hover); color: var(--text); }
 .item {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -167,9 +170,10 @@ svg { display: block; flex: none; }
 
 /* Main column */
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-#toolbar { display: flex; justify-content: flex-end; gap: 6px; padding: 10px 14px 0; }
-#content { flex: 1; overflow-y: auto; padding: 4px 32px 32px; }
+#content { flex: 1; overflow-y: auto; padding: 24px 32px 32px; }
 .page { max-width: 660px; margin: 0 auto; }
+.page.wide { max-width: 860px; }
+.page > .section:first-child { margin-top: 0; }
 
 /* Sections */
 .section { margin-top: 22px; }
@@ -220,6 +224,75 @@ svg { display: block; flex: none; }
 .badge.off { color: var(--muted); background: var(--hover); }
 .header h1 { margin: 0; font-size: 21px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .header .sub { color: var(--muted); }
+.header > .names { flex: 1; min-width: 0; }
+
+/* Home: a card for each device */
+.top { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.top > div { flex: 1; min-width: 0; }
+.top h1 { margin: 0; font-size: 23px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.device { display: flex; flex-direction: column; gap: 13px; min-height: 186px; padding: 16px; }
+.device.near { background: none; border-style: dashed; border-color: var(--muted); }
+.device .who { display: flex; align-items: center; gap: 12px; }
+.device .who > div:last-child { min-width: 0; }
+.device .badge { width: 42px; height: 42px; }
+.device h2 { margin: 0; font-size: 15.5px; font-weight: 600; }
+.device h2, .device h2 button, .line .words, .device .brief { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device h2 button { max-width: 100%; display: block; padding: 0; border: 0; background: none; font: inherit; text-align: left; }
+.device h2 button:hover { text-decoration: underline; }
+.device h2 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.device .who .muted { font-size: 12.5px; }
+.device .now { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 9px; min-width: 0; font-size: 13px; }
+.device .brief { display: block; }
+.device .progress { margin-top: 6px; }
+.line { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.line svg { color: var(--muted); }
+.line .words { flex: 1; min-width: 0; }
+.device .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.device .buttons .btn { padding: 0 10px; }
+.round { display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--button-hover); }
+.round svg { color: var(--text); }
+.round:hover { background: var(--selected); }
+.round:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.place { display: flex; align-items: center; gap: 9px; margin-top: 16px; font-size: 13px; color: var(--muted); }
+.place .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A device's page: what to do with it */
+.actions3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 14px; }
+.action { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 10px; text-align: center; }
+.action svg { margin-bottom: 4px; color: var(--accent); }
+.action .title { font-weight: 600; }
+.action .detail { font-size: 12.5px; color: var(--muted); }
+.action:hover { background: var(--button-hover); }
+.action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.action:disabled { opacity: 0.5; pointer-events: none; }
+.action.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.action.primary svg, .action.primary .detail { color: inherit; }
+.action.primary:hover { filter: brightness(1.08); }
+
+/* Files dragged over the window */
+.drop-here { outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
+#content.drop-here { background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+.drop-not { outline: 2px dashed var(--warn); outline-offset: -2px; }
+#drop-hint { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; max-width: calc(100% - 40px); padding: 10px 16px; border-radius: 999px; background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow); z-index: 21; pointer-events: none; }
+#drop-hint[hidden] { display: none; }
+
+/* The first device */
+.welcome { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
+.welcome h1 { margin: 0; font-size: 23px; font-weight: 600; }
+.steps { margin: 0; padding: 0; list-style: none; }
+.steps li { display: flex; gap: 16px; padding: 18px; }
+.steps li + li { border-top: 1px solid var(--border); }
+.steps .number { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.steps .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 11px; }
+.steps h2 { margin: 0; font-size: 15.5px; font-weight: 600; }
+.steps p { margin: 2px 0 0; color: var(--muted); }
+.inset { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--control-radius); background: var(--bg); }
+.inset.found { border-color: var(--accent); }
+.inset > .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.inset .muted { font-size: 12.5px; }
+.choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 20%, var(--card)); border-color: var(--accent); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 16px; }
 
 /* Controls */
@@ -327,6 +400,7 @@ html[data-platform="windows"] .switch input:checked + .track::after { background
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: 12.5px; }
 
 .fold { width: 100%; background: none; text-align: left; border-style: solid none none; }
+.fold:first-child { border: 0; border-radius: var(--radius); }
 .fold:hover { background: var(--hover); }
 .fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .fold svg { color: var(--muted); transition: transform 0.15s; }
@@ -405,6 +479,11 @@ const ICONS = {
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   desktop: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/>',
+  home: '<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5.5h4V20"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
+  music: '<circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="15.5" r="2.5"/><path d="M9.5 17.5V6l10-2v11.5"/>',
+  next: '<path d="M6 6v12l9-6z"/><path d="M18 6v12"/>',
+  previous: '<path d="M18 6v12l-9-6z"/><path d="M6 6v12"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.01"/>',
   pause: '<path d="M9 6v12M15 6v12"/>',
   play: '<path d="M8 5.5v13l10-6.5z"/>',
@@ -428,7 +507,7 @@ const ICONS = {
 };
 
 function icon(name, size = 20, width = 1.8) {
-  const fill = name === "play" ? "currentColor" : "none";
+  const fill = ["play", "next", "previous"].includes(name) ? "currentColor" : "none";
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 }
 
@@ -462,7 +541,7 @@ const HERE = PLATFORM === "windows" ? "PC" : "computer";
 
 const state = {
   status: null,
-  selection: { kind: "this" },
+  selection: { kind: "home" },
   // A request id → what to do with its answer.
   pending: new Map(),
   nextId: 1,
@@ -471,6 +550,13 @@ const state = {
   infoOpen: false,
   // The phone whose list of notification apps is open.
   appsOpen: null,
+  // The device whose "can do here" is open.
+  canOpen: null,
+  // What the other device is, on the page for the first one.
+  installFor: "android",
+  // Files being dragged over the window: how many, and the element under
+  // them that stands for a device.
+  dropping: null,
   // The device chosen on the Glide page; its introduction while it's open,
   // { step, device, edge, over, crossed }; and the tile being dragged,
   // which holds back every re-render until it's let go.
@@ -517,6 +603,21 @@ window.continuity = {
     if (onAnswer) onAnswer(message);
     if (message.message) toast(message.message);
   },
+  // Files dragged over the window (see settings_window.rs): where they are,
+  // and how many.
+  drag(event) {
+    const at = event.phase === "left" ? null : document.elementFromPoint(event.x, event.y);
+    const target = at && at.closest("[data-drop]");
+    state.dropping = { files: event.files || (state.dropping ? state.dropping.files : 1), id: target ? target.dataset.drop : null };
+    const { files, id } = state.dropping;
+    if (event.phase !== "over") state.dropping = null;
+    showDropping();
+    if (event.phase !== "drop") return;
+    const device = state.status && state.status.devices.find((d) => d.id === id);
+    if (!device) toast(`To send ${files === 1 ? "a file" : "files"}, drop ${files === 1 ? "it" : "them"} on a device.`);
+    else if (!device.connected) toast(`${device.name} isn't connected right now.`);
+    else send("send_dropped", { device: id });
+  },
   // The window was closed. It's only hidden (settings_window.rs keeps it
   // for next time), so drop any dialog rather than come back with it open.
   hidden() {
@@ -524,6 +625,7 @@ window.continuity = {
     state.infoOpen = false;
     state.setup = null;
     state.drag = null;
+    state.dropping = null;
     render();
   },
 };
@@ -581,6 +683,7 @@ function measureRates(status) {
 // ── Pieces ─────────────────────────────────────────────────────────────────
 
 function section(title, rows, footer = "") {
+  if (!rows) return "";
   return `<section class="section">${title ? `<h2>${esc(title)}</h2>` : ""}<div class="card">${rows}</div>${footer ? `<div class="footer">${footer}</div>` : ""}</section>`;
 }
 function switchRow(title, detail, checked, action, data = "") {
@@ -603,13 +706,13 @@ function tip(iconName, text) {
 // ── Sidebar ────────────────────────────────────────────────────────────────
 
 // Pages that aren't about one device.
-const PAGES = ["this", "transfers", "glide"];
+const PAGES = ["home", "transfers", "glide", "settings"];
 
 function sidebarItem(kind, id, iconName, name, sub, online) {
   const selected = state.selection.kind === kind && (PAGES.includes(kind) || state.selection.id === id);
   const dot = online === null ? "" : `<span class="dot ${online ? "on" : ""}" title="${online ? "Connected" : "Not connected"}"></span>`;
-  return `<button class="item ${selected ? "selected" : ""}" data-action="select" data-kind="${kind}" data-id="${esc(id)}">
-    <span class="icon">${icon(iconName)}</span><span class="labels"><span class="name">${esc(name)}</span><span class="sub">${esc(sub)}</span></span>${dot}</button>`;
+  return `<button class="item ${selected ? "selected" : ""}" data-action="select" data-kind="${kind}" data-id="${esc(id)}" ${kind === "device" ? `data-drop="${esc(id)}"` : ""}>
+    <span class="icon">${icon(iconName)}</span><span class="labels"><span class="name">${esc(name)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span>${dot}</button>`;
 }
 
 // What the Transfers entry says under its name.
@@ -634,7 +737,7 @@ function glideSummary(status) {
 }
 
 function renderSidebar(status) {
-  let html = sidebarItem("this", "", platformInfo(status.device.platform).icon, status.device.name, `This ${HERE}`, null);
+  let html = sidebarItem("home", "", "home", "Home", "", null);
   html += sidebarItem("transfers", "", "transfers", "Transfers", transfersSummary(status.transfers || []), null);
   if (status.can_share_input) html += sidebarItem("glide", "", "glide", "Glide", glideSummary(status), null);
   html += `<div class="group-title">Paired devices</div>`;
@@ -648,16 +751,114 @@ function renderSidebar(status) {
   for (const device of status.nearby) {
     html += sidebarItem("nearby", device.id, platformInfo(device.platform).icon, device.name, "Not paired", null);
   }
-  return html;
+  return html + `<div style="flex:1;min-height:12px"></div>` + sidebarItem("settings", "", "settings", "Settings", "", null);
 }
 
 // ── Pages ──────────────────────────────────────────────────────────────────
 
-function thisDevicePage(status) {
-  const kind = platformInfo(status.device.platform).name;
-  return (
-    `<div class="card">${header(platformInfo(status.device.platform).icon, "", status.device.name, `This ${kind} · Continuity ${status.device.version}`)}</div>` +
-    section("", switchRow("Pause syncing", "Stops clipboard sync and new connections until you resume. Devices that are already connected stay connected.", status.paused, "pause")) +
+function card(attributes, iconName, tone, name, sub, middle, buttons) {
+  return `<section class="card device ${attributes.near ? "near" : ""}" ${attributes.drop ? `data-drop="${esc(attributes.drop)}"` : ""} aria-label="${esc(name)}">
+    <div class="who"><div class="badge ${tone}">${icon(iconName, 21)}</div><div><h2><button data-action="select" data-kind="${attributes.near ? "nearby" : "device"}" data-id="${esc(attributes.id)}">${esc(name)}</button></h2><div class="muted">${esc(sub)}</div></div></div>
+    <div class="now">${middle}</div><div class="buttons">${buttons}</div></section>`;
+}
+
+// What's playing on a device, with a button to pause it or carry on.
+function playingLine(device) {
+  const { title, artist, is_playing } = device.now_playing;
+  return `<div class="line">${icon("music", 16)}<span class="words" title="${esc(title)}">${esc(artist ? `${title} · ${artist}` : title)}</span>${mediaButton(device, "play_pause", is_playing ? "pause" : "play", `${is_playing ? "Pause" : "Play"} ${title}`)}</div>`;
+}
+function mediaButton(device, media, iconName, label) {
+  return `<button class="round" data-action="media" data-media="${media}" data-id="${esc(device.id)}" title="${esc(label)}" aria-label="${esc(label)}">${icon(iconName, 15)}</button>`;
+}
+
+// One transfer in a line: "Receiving scan.pdf · 62%".
+function briefTransfer(t) {
+  const doing = t.direction === "sending" ? "Sending" : "Receiving";
+  return t.state === "stalled" ? `${t.file_name} is waiting to reconnect` : `${doing} ${t.file_name} · ${percent(t)}%`;
+}
+
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+// Where a device is and how Glide is doing with it: "On the left, ready".
+function glideBrief(status, device) {
+  if (!device.shared_edge) return "";
+  const where = { left: "On the left", right: "On the right", top: "Above", bottom: "Below" }[device.shared_edge];
+  const [label] = (status.glide_enabled && GLIDE_STATES[device.glide_state]) || [status.glide_enabled ? "" : "Glide is off"];
+  return label ? `${where}, ${label.toLowerCase().replace("glide", "Glide")}` : where;
+}
+
+function deviceCard(status, device) {
+  const info = platformInfo(device.platform);
+  let middle = "";
+  let buttons;
+  if (device.connected) {
+    const moving = (status.transfers || []).filter((t) => t.peer_name === device.name && (t.state === "active" || t.state === "stalled"));
+    if (device.now_playing) middle += playingLine(device);
+    for (const t of moving.slice(0, 1)) {
+      middle += `<div data-transfer="${esc(t.id)}"><span class="brief" title="${esc(t.file_name)}">${esc(briefTransfer(t))}</span><span class="progress ${t.state}"><span style="width:${percent(t)}%"></span></span></div>`;
+    }
+    if (moving.length > 1) middle += `<button class="btn link" style="align-self:start" data-action="select" data-kind="transfers">${moving.length - 1} more on the way</button>`;
+    if (device.shared_edge) middle += `<div class="line">${icon("glide", 16)}<span class="words">Glide: ${esc(lowerFirst(glideBrief(status, device)))}</span></div>`;
+    buttons = `<button class="btn primary" data-action="send-files" data-id="${esc(device.id)}">${icon("send", 16)}Send files…</button>`;
+    if (canControl(status, device)) buttons += `<button class="btn" data-action="control" data-id="${esc(device.id)}">${icon("screen", 16)}See its screen</button>`;
+  } else {
+    middle = `<span class="muted">Files can be sent when it's back.</span>`;
+    buttons = `<button class="btn" data-action="connect" data-id="${esc(device.id)}">${icon("refresh", 16)}Try again</button>`;
+  }
+  return card({ id: device.id, drop: device.id }, info.icon, device.connected ? "ok" : "off", device.name, `${info.name} · ${device.connected ? "connected" : "not connected"}`, middle, buttons);
+}
+
+function nearbyCard(device) {
+  const waiting = state.pairing.has(device.id) ? "Compare the codes on both devices." : "Pair it to share the clipboard and files.";
+  return card({ id: device.id, near: true }, platformInfo(device.platform).icon, "", device.name, "Nearby · not paired", `<span class="muted">${waiting}</span>`, `<button class="btn" data-action="pair" data-id="${esc(device.id)}">${icon("link", 16)}Pair…</button>`);
+}
+
+function homePage(status) {
+  if (status.devices.length === 0) return firstDevicePage(status);
+  const connected = status.devices.filter((d) => d.connected).length;
+  const summary = status.paused ? "Syncing is paused" : connected === 0 ? "No device is connected" : `Clipboard syncing with ${connected === 1 ? "1 device" : `${connected} devices`}`;
+  return `<div class="top"><div><h1>${esc(status.device.name)}</h1><div class="muted" role="status">${summary}</div></div>
+      <button class="btn" data-action="pause-toggle">${icon(status.paused ? "play" : "pause", 15, 2.2)}${status.paused ? "Resume syncing" : "Pause syncing"}</button></div>
+    <div class="cards">${status.devices.map((d) => deviceCard(status, d)).join("")}${status.nearby.map(nearbyCard).join("")}</div>
+    <div class="place">${icon("folder", 16)}<span class="path">Files arrive in ${esc(home(status.received_files_dir))}</span><button class="btn" data-action="show-received">Open folder</button></div>`;
+}
+
+// What Home is until something is paired.
+const RELEASES = "github.com/hardope/continuity/releases/latest";
+const INSTALLERS = {
+  android: ["Android", "continuity-android.apk"],
+  mac: ["Mac", "continuity-macos.dmg"],
+  windows: ["Windows", "continuity-windows-setup.exe"],
+  linux: ["Linux", "continuity-linux.deb"],
+};
+
+function firstDevicePage(status) {
+  const step = (number, title, detail, rest = "") => `<li><span class="number" aria-hidden="true">${number}</span><div class="body"><div><h2>${title}</h2><p>${detail}</p></div>${rest}</div></li>`;
+  const kinds = Object.entries(INSTALLERS).map(([kind, [name]]) => `<button class="btn" data-action="install-for" data-app="${kind}" aria-pressed="${kind === state.installFor}">${name}</button>`).join("");
+  const nearby = status.nearby.map((device) => {
+    const info = platformInfo(device.platform);
+    return `<div class="inset found">${icon(info.icon, 22)}<div class="words"><div>${esc(device.name)}</div><div class="muted">${esc(state.pairing.has(device.id) ? "Compare the codes, and say yes on both if they match." : `${info.name}, found nearby`)}</div></div>
+      <button class="btn primary" data-action="pair" data-id="${esc(device.id)}">${icon("link", 16)}Pair…</button></div>`;
+  }).join("");
+  const looking = `<div class="inset"><div class="words muted">Looking for it. It appears here once Continuity is open on it.</div><button class="btn" data-action="refresh-nearby">${icon("refresh", 15)}Look again</button></div>`;
+  const firewall = PLATFORM === "windows"
+    ? "Not showing up? Allow Continuity on private networks in Windows' firewall."
+    : "Not showing up? If this computer has a firewall, allow Continuity through it.";
+  return `<div class="welcome">${LOGO}<div><h1>Add your first device</h1><div class="muted">Copy on one, paste on the other. Send files between them. No account needed.</div></div></div>
+    <div class="card"><ol class="steps">
+      ${step(1, "Install Continuity on your other device", "What is it?", `<div class="choice">${kinds}</div>
+        <div class="inset"><div class="words"><div>Get ${INSTALLERS[state.installFor][1]}</div><div class="muted selectable">${RELEASES}</div></div><button class="btn" data-action="copy" data-text="https://${RELEASES}">${icon("copy", 16)}Copy link</button><button class="btn" data-action="link" data-page="releases">Open</button></div>`)}
+      ${step(2, "Put both on the same Wi-Fi", "Nothing goes through the internet, so they have to share a network.")}
+      ${step(3, "Pair them", "Both show the same 6-digit code. Say yes on each.", nearby || looking)}
+    </ol></div>
+    <div class="place">${icon("warning", 16)}<span>${firewall}</span></div>`;
+}
+
+function settingsPage(status) {
+  const about = status.about;
+  let html =
+    `<div class="top"><div><h1>Settings</h1><div class="muted">For this ${HERE}, ${esc(status.device.name)}</div></div></div>` +
+    section("Syncing", switchRow("Pause syncing", "Stops clipboard sync and new connections until you resume. Devices that are already connected stay connected.", status.paused, "pause")) +
     section(
       "Received files",
       buttonRow(
@@ -665,13 +866,25 @@ function thisDevicePage(status) {
         home(status.received_files_dir),
         `<span class="buttons"><button class="btn" data-action="change-received">Change…</button><button class="btn" data-action="show-received">${icon("folder", 16)}Open</button></span>`
       )
-    ) +
-    section(
-      "",
-      `<div class="row"><button class="btn danger" data-action="forget-all" ${status.devices.length === 0 ? "disabled" : ""}>Forget all devices…</button></div>`,
-      "Every device will need to be paired again, on both sides."
-    )
+    );
+  let rows = buttonRow(`Continuity ${status.device.version}`, "How to use it, what it has done, and this device's ID.", `<button class="btn" data-action="open-info">Details</button>`);
+  if (about && about.log_file) rows += buttonRow("Something wrong?", "Attach the log when you report it.", `<span class="buttons"><button class="btn" data-action="show-log">Show log</button><button class="btn" data-action="link" data-page="issues">Report a problem</button></span>`);
+  return html + section("About", rows) + section(
+    "",
+    `<div class="row"><button class="btn danger" data-action="forget-all" ${status.devices.length === 0 ? "disabled" : ""}>Forget all devices…</button></div>`,
+    "Every device will need to be paired again, on both sides."
   );
+}
+
+// Only a computer that's connected right now, only from a build that can
+// show another screen, and not while this one is controlling one already
+// (there's one viewer window).
+function canControl(status, device) {
+  return status.can_control_others && !status.controlling_device && device.connected && COMPUTERS.includes(device.platform);
+}
+
+function actionButton(action, id, iconName, title, detail, enabled, primary = false) {
+  return `<button class="card action ${primary ? "primary" : ""}" data-action="${action}" data-id="${esc(id)}" ${enabled ? "" : "disabled"}>${icon(iconName, 24)}<span class="title">${title}</span><span class="detail">${esc(detail)}</span></button>`;
 }
 
 function devicePage(status, device) {
@@ -679,66 +892,42 @@ function devicePage(status, device) {
   const connection = device.connected
     ? `<button class="btn" data-action="disconnect" data-id="${esc(device.id)}">Disconnect</button>`
     : `<button class="btn" data-action="connect" data-id="${esc(device.id)}">Connect</button>`;
-  // Only a computer that's connected right now, only from a build that
-  // can show another screen, and not while this one is controlling one
-  // already (there's one viewer window).
-  const canControl = status.can_control_others && !status.controlling_device && device.connected && COMPUTERS.includes(device.platform);
-  let html =
-    `<div class="card">${header(info.icon, device.connected ? "ok" : "off", device.name, `${info.name} · ${device.connected ? "connected" : "not connected"}`)}
-      <div class="actions"><button class="btn primary" data-action="send-files" data-id="${esc(device.id)}" ${device.connected ? "" : "disabled"}>${icon("send", 16)}Send files…</button>${connection}</div></div>`;
-  // Its files on their way, where Send files… was clicked — and the last
-  // few that finished. (Transfers carry the device's name, as on Android.)
+  const canGlide = status.can_share_input && (device.shared_edge || TAKES_INPUT.includes(device.platform));
+  let html = `<div class="card"><div class="header"><div class="badge ${device.connected ? "ok" : "off"}">${icon(info.icon, 26)}</div><div class="names"><h1>${esc(device.name)}</h1><div class="sub">${info.name} · ${device.connected ? "connected" : "not connected"}</div></div>${connection}</div></div>`;
+  let actions = actionButton("send-files", device.id, "send", "Send files…", device.connected ? "Or drop them on this page" : "When it's connected", device.connected, true);
+  if (status.can_control_others && COMPUTERS.includes(device.platform)) {
+    const open = status.controlling_device === device.id;
+    actions += actionButton("control", device.id, "screen", "See its screen", open ? "Open now" : status.controlling_device ? "Close the other screen first" : device.connected ? "Opens in a window here" : "When it's connected", canControl(status, device));
+  }
+  if (canGlide) actions += actionButton("glide-open", device.id, "glide", "Glide", glideBrief(status, device) || "Choose where it sits", true);
+  html += `<div class="actions3">${actions}</div>`;
+  if (device.now_playing) {
+    const { title, artist, is_playing } = device.now_playing;
+    html += section("", `<div class="row"><span class="glyph">${icon("music")}</span><span class="text"><span class="title file">${esc(title)}</span><span class="detail">${esc(`${artist ? `${artist} · ` : ""}${is_playing ? "playing" : "paused"} on ${device.name}`)}</span></span>
+      <span class="buttons">${mediaButton(device, "previous", "previous", "Previous")}${mediaButton(device, "play_pause", is_playing ? "pause" : "play", is_playing ? "Pause" : "Play")}${mediaButton(device, "next", "next", "Next")}</span></div>`);
+  }
+  // Its files on their way, and the last ones that finished. (Transfers
+  // carry the device's name, as on Android.)
   const theirs = (status.transfers || []).filter((t) => t.peer_name === device.name);
   const moving = theirs.filter((t) => t.state === "active" || t.state === "stalled");
-  const finished = theirs.filter((t) => t.state === "done" || t.state === "failed").slice(0, 3);
+  const finished = theirs.filter((t) => t.state === "done" || t.state === "failed").slice(0, 2);
   if (moving.length + finished.length > 0) {
-    html += section("Transfers", moving.concat(finished).map(transferRow).join(""), `<button class="btn link" data-action="select" data-kind="transfers">All transfers</button>`);
+    html += section("Transfers", moving.concat(finished).map(transferRow).join(""), `<button class="btn link" data-action="select" data-kind="transfers">See all transfers</button>`);
   }
-  const canGlide = status.can_share_input && TAKES_INPUT.includes(device.platform);
-  let use = "";
-  if (canGlide) {
-    use += `<div class="row" style="display:block"><span class="title">Glide</span><span class="detail">When it's next to you: this ${HERE}'s mouse and keyboard, on its screen. Click the side it's on.</span>
-      <div style="margin:14px 0 6px">${glidePicker(status, device, device.shared_edge, "glide-place")}</div></div>`;
-    if (device.shared_edge) use += glideRow(status, device);
-  }
-  if (canControl) {
-    use += buttonRow(
-      "See its screen",
-      `When it's somewhere else: its screen in a window here. It asks whoever's there first, unless it already lets this ${HERE} in.`,
-      `<button class="btn" data-action="control" data-id="${esc(device.id)}">${icon("screen", 16)}Open screen…</button>`
-    );
-  }
-  if (use) html += section(`Use ${device.name} from this ${HERE}`, use);
-  let here = "";
-  if (canGlide && device.platform !== "android") {
-    const detail = device.remote_control_allowed
-      ? `Included in seeing and controlling this ${HERE}, below.`
-      : "Its mouse and keyboard can come here without asking. It never sees this screen.";
-    here += switchRow("Allow Glide", detail, device.glide_allowed || device.remote_control_allowed, "glide-allowed", `data-id="${esc(device.id)}" ${device.remote_control_allowed ? "disabled" : ""}`);
-  }
-  if (status.can_be_controlled) {
-    const detail = device.remote_control_allowed
-      ? `${device.name} can see this screen and use its keyboard and mouse whenever it asks.`
-      : `This ${HERE} asks you first each time.`;
-    here += switchRow(`See and control this ${HERE} without asking`, detail, device.remote_control_allowed, "remote-control", `data-id="${esc(device.id)}"`);
-  }
-  if (status.can_be_unlocked) {
-    here += switchRow(`Unlock this ${HERE}`, "You're notified every time it's used. Locking never needs permission.", device.unlock_allowed, "unlock", `data-id="${esc(device.id)}"`);
-  }
-  if (here) html += section(`What ${device.name} can do here`, here);
+  html += section("", canDoHere(status, device, canGlide));
   // Phones are the only devices that send theirs so far. One that's already
   // on stays listed while the device is offline, to be turned off.
   if (device.platform === "android" || device.show_notifications) {
     const detail = device.show_notifications
-      ? `They're sent while both are connected, for the apps chosen on ${device.name}: open Continuity there and choose Notifications in its menu.`
-      : `Then choose this ${HERE}, and which apps to share, on ${device.name}: open Continuity there and choose Notifications in its menu.`;
+      ? `For the apps chosen on ${device.name}: open Continuity there and choose Notifications.`
+      : `Then choose this ${HERE}, and which apps to share, on ${device.name}: open Continuity there and choose Notifications.`;
     let rows = switchRow(`Show ${device.name}'s notifications`, detail, device.show_notifications, "show-notifications", `data-id="${esc(device.id)}"`);
     const apps = device.notification_apps || [];
     if (device.show_notifications && apps.length) {
       // Grows with every app that ever sends one, so it's closed until asked for.
       const open = state.appsOpen === device.id;
       const muted = apps.filter((app) => app.muted).length;
-      rows += `<button class="row fold" data-action="toggle-apps" data-id="${esc(device.id)}" aria-expanded="${open}"><span class="text"><span class="title">Apps</span><span class="detail">${apps.length === 1 ? "1 app" : `${apps.length} apps`}${muted ? `, ${muted} muted` : ""}</span></span>${icon("chevron", 18)}</button>`;
+      rows += foldRow("toggle-apps", device.id, "Apps", `${apps.length === 1 ? "1 app" : `${apps.length} apps`}${muted ? `, ${muted} muted` : ""}`, open);
       if (open) rows += apps
         .map((app) => switchRow(app.name, app.muted ? `Not shown on this ${HERE}` : "Shown", !app.muted, "notification-app", `data-id="${esc(device.id)}" data-app="${esc(app.id)}"`))
         .join("");
@@ -747,6 +936,37 @@ function devicePage(status, device) {
   }
   html += section("", `<div class="row"><button class="btn danger" data-action="forget" data-id="${esc(device.id)}">Forget ${esc(device.name)}…</button></div>`, `Paired ${esc(date(device.paired_at_unix))}`);
   return html;
+}
+
+function foldRow(action, id, title, detail, open) {
+  return `<button class="row fold" data-action="${action}" data-id="${esc(id)}" aria-expanded="${open}"><span class="text"><span class="title">${esc(title)}</span><span class="detail">${esc(detail)}</span></span>${icon("chevron", 18)}</button>`;
+}
+
+// What a device is allowed to do on this computer: a line that says it, and
+// the switches once it's opened. Empty where there's nothing to allow.
+function canDoHere(status, device, canGlide) {
+  const id = `data-id="${esc(device.id)}"`;
+  const full = device.remote_control_allowed;
+  const can = [];
+  let here = "";
+  if (canGlide && device.platform !== "android") {
+    const detail = full ? `Included in seeing and controlling this ${HERE}, below.` : "Its mouse and keyboard can come here without asking. It never sees this screen.";
+    here += switchRow("Allow Glide", detail, device.glide_allowed || full, "glide-allowed", `${id} ${full ? "disabled" : ""}`);
+    if (device.glide_allowed || full) can.push("use its mouse here");
+  }
+  if (status.can_be_controlled) {
+    const detail = full ? `${device.name} can see this screen and use its keyboard and mouse whenever it asks.` : `This ${HERE} asks you first each time.`;
+    here += switchRow(`See and control this ${HERE} without asking`, detail, full, "remote-control", id);
+    if (full) can.push("see and control this screen");
+  }
+  if (status.can_be_unlocked) {
+    here += switchRow(`Unlock this ${HERE}`, "You're notified every time it's used. Locking never needs permission.", device.unlock_allowed, "unlock", id);
+    if (device.unlock_allowed) can.push(`unlock this ${HERE}`);
+  }
+  if (!here) return "";
+  const open = state.canOpen === device.id;
+  const summary = can.length ? `It can ${can.length > 1 ? `${can.slice(0, -1).join(", ")} and ${can[can.length - 1]}` : can[0]} without asking` : "Nothing without asking you first";
+  return foldRow("toggle-can", device.id, `What ${device.name} can do here`, summary, open) + (open ? here : "");
 }
 
 // ── Glide ──────────────────────────────────────────────────────────────────
@@ -912,13 +1132,21 @@ function glidePage(status) {
     "",
     desk(status) + glideRow(status, devices.find((d) => d.id === state.glideChosen)),
     `<div style="display:flex;gap:14px;align-items:center"><span style="flex:1">Placing a computer also lets its own mouse come here the same way. Neither sees the other's screen.</span><button class="btn" data-action="setup-open">Show me how</button></div>`
-  );
+  ) + cueSection(status);
+}
+
+const CUES = { always: "Always", first_few: "First few times", never: "Never" };
+
+// Not offered where the screen's edge can't be lit up (Linux).
+function cueSection(status) {
+  if (!status.glide_cue) return "";
+  const choices = Object.entries(CUES).map(([cue, name]) => `<button class="btn" data-action="glide-cue" data-app="${cue}" aria-pressed="${cue === status.glide_cue}">${name}</button>`).join("");
+  return section("", `<div class="row" style="flex-wrap:wrap"><span class="text" style="flex-basis:220px"><span class="title">Light up the edge when the mouse crosses</span><span class="detail">A short glow on this screen. The first few times, it also says how to come back.</span></span><span class="choice" role="group" aria-label="Light up the edge when the mouse crosses">${choices}</span></div>`);
 }
 
 // The introduction: where the device is, a go at crossing, and the way back
 // when the mouse is lost. By itself once, then from Show me how.
-function openSetup(status) {
-  const device = firstGlideDevice(status);
+function openSetup(status, device = firstGlideDevice(status)) {
   if (!device) return;
   state.setup = { step: 1, device: device.id, edge: device.shared_edge, over: false, crossed: false };
   render();
@@ -956,7 +1184,7 @@ function setupHtml(status) {
   } else {
     title = "Lost the mouse? Press Ctrl twice";
     detail = `It comes straight back to this ${HERE}, wherever it was. ` +
-      (device.platform === "android" ? `Before the first crossing, turn on Glide in Continuity's menu on ${device.name}.` : `The first time, ${device.name} asks whether to allow it.`);
+      (device.platform === "android" ? `Before the first crossing, turn on Glide in Continuity on ${device.name}.` : `The first time, ${device.name} asks whether to allow it.`);
     middle = `<div aria-hidden="true"><span class="key">Ctrl</span><span class="key">Ctrl</span></div>`;
   }
   return `<div class="overlay"><div class="dialog setup" role="dialog" aria-label="Set up Glide"><span class="muted" style="font-size:12.5px">Step ${s.step} of 3</span><h3>${esc(title)}</h3><p role="status">${esc(detail)}</p><div class="middle">${middle}</div>
@@ -1091,7 +1319,7 @@ function transfersPage(status) {
   if (moving.length > 0) html += section("In progress", moving.map(transferRow).join(""));
   if (finished.length > 0) html += section("Recent", finished.map(transferRow).join(""), "Since Continuity started — the 20 most recent are kept.");
   if (transfers.length === 0) {
-    html += section("", `<div class="row"><span class="text muted">Nothing sent or received since Continuity started. Send files from a device's page.</span></div>`);
+    html += section("", `<div class="row"><span class="text muted">Nothing sent or received since Continuity started. Drop files on a device to send them.</span></div>`);
   }
   return html;
 }
@@ -1121,8 +1349,8 @@ function remoteControlHelp(status) {
 
 function howTo(status) {
   const files = PLATFORM === "windows"
-    ? "Send files from a device's page here, from File Explorer (right-click → Send to), or from your phone's share sheet."
-    : "Send files from a device's page here, from your file manager's right-click menu, or from your phone's share sheet.";
+    ? "Drop files on a device here, or send them from File Explorer (right-click → Send to), or from your phone's share sheet."
+    : "Drop files on a device here, or send them from your file manager's right-click menu, or from your phone's share sheet.";
   return section(
     "How to use",
     tip("link", "Pair a device by choosing it under Nearby, then check that both screens show the same code.") +
@@ -1130,7 +1358,7 @@ function howTo(status) {
       tip("send", `${files} They arrive in ${home(status.received_files_dir)}.`) +
       (status.can_share_input ? tip("glide", "Use one mouse and keyboard across your desk: choose Glide and put each device where it sits.") : "") +
       tip("phone", `From your phone, control what's playing here, lock this ${HERE}, or take control of its screen.`) +
-      tip("pause", "Pause syncing from the toolbar here or the tray menu whenever you like.")
+      tip("pause", "Pause syncing from Home or the tray menu whenever you like.")
   );
 }
 
@@ -1201,7 +1429,9 @@ function showProgress(status) {
   for (const row of document.querySelectorAll("#content [data-transfer]")) {
     const t = transfers.find((t) => t.id === row.dataset.transfer);
     if (!t || (t.state !== "active" && t.state !== "stalled")) continue;
-    if (t.state === "active") row.querySelector(".detail").textContent = activeDetail(t);
+    const brief = row.querySelector(".brief");
+    if (brief) brief.textContent = briefTransfer(t);
+    else if (t.state === "active") row.querySelector(".detail").textContent = activeDetail(t);
     const bar = row.querySelector(".progress");
     if (!bar) continue;
     if (bar.hasAttribute("aria-valuenow")) bar.setAttribute("aria-valuenow", percent(t));
@@ -1212,10 +1442,10 @@ function showProgress(status) {
 function fixSelection() {
   const status = state.status;
   const { kind, id } = state.selection;
-  if (kind === "device" && !status.devices.some((d) => d.id === id)) state.selection = { kind: "this" };
+  if (kind === "device" && !status.devices.some((d) => d.id === id)) state.selection = { kind: "home" };
   if (kind === "nearby" && !status.nearby.some((d) => d.id === id)) {
     // Just paired: follow it to its page.
-    state.selection = status.devices.some((d) => d.id === id) ? { kind: "device", id } : { kind: "this" };
+    state.selection = status.devices.some((d) => d.id === id) ? { kind: "device", id } : { kind: "home" };
   }
 }
 
@@ -1230,36 +1460,52 @@ function render() {
   const focused = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
   let shell = document.getElementById("main");
   if (!shell) {
-    document.body.innerHTML = `<nav id="sidebar" aria-label="Devices"></nav><div id="main"><div id="toolbar"></div><div id="content"></div></div><div id="layer"></div><div id="toast" role="status" hidden></div>`;
+    document.body.innerHTML = `<nav id="sidebar" aria-label="Devices"></nav><div id="main"><div id="content"></div></div><div id="layer"></div><div id="drop-hint" role="status" hidden></div><div id="toast" role="status" hidden></div>`;
   }
   const content = document.getElementById("content");
   const infoScroll = document.getElementById("info-scroll");
   const scrolls = [content.scrollTop, infoScroll ? infoScroll.scrollTop : 0];
 
   document.getElementById("sidebar").innerHTML = renderSidebar(status);
-  document.getElementById("toolbar").innerHTML =
-    `<button class="btn icon-only" data-action="pause-toggle" title="${status.paused ? "Resume syncing" : "Pause syncing"}" aria-label="${status.paused ? "Resume syncing" : "Pause syncing"}">${icon(status.paused ? "play" : "pause", 16, 2.2)}</button>
-     <button class="btn icon-only" data-action="open-info" title="About Continuity" aria-label="About Continuity">${icon("info", 18)}</button>`;
-
   const { kind, id } = state.selection;
   let page;
   if (kind === "device") page = devicePage(status, status.devices.find((d) => d.id === id));
   else if (kind === "nearby") page = nearbyPage(status.nearby.find((d) => d.id === id));
   else if (kind === "transfers") page = transfersPage(status);
   else if (kind === "glide") page = glidePage(status);
-  else page = thisDevicePage(status);
-  content.innerHTML = `<div class="page">${page}</div>`;
+  else if (kind === "settings") page = settingsPage(status);
+  else page = homePage(status);
+  content.innerHTML = `<div class="page ${kind === "home" ? "wide" : ""}">${page}</div>`;
+  // Files can be dropped anywhere on a device's page.
+  if (kind === "device") content.dataset.drop = id;
+  else delete content.dataset.drop;
 
   document.getElementById("layer").innerHTML = (state.infoOpen ? infoPanel(status) : "") + (state.setup ? setupHtml(status) : "") + (state.dialog ? dialogHtml() : "");
   content.scrollTop = scrolls[0];
   const newInfoScroll = document.getElementById("info-scroll");
   if (newInfoScroll) newInfoScroll.scrollTop = scrolls[1];
+  showDropping();
   // The keyboard stays where it was: on the same control, rebuilt.
   if (focused.action) {
-    const same = (e) => ["action", "id", "kind", "edge", "app"].every((key) => e.dataset[key] === focused[key]);
+    const same = (e) => ["action", "id", "kind", "edge", "app", "media"].every((key) => e.dataset[key] === focused[key]);
     const again = [...document.querySelectorAll("[data-action]")].find((e) => same(e) && !e.disabled);
     if (again) again.focus({ preventScroll: true });
   }
+}
+
+// Marks the device under files being dragged, and says what letting go of
+// them does.
+function showDropping() {
+  for (const marked of document.querySelectorAll(".drop-here, .drop-not")) marked.classList.remove("drop-here", "drop-not");
+  const hint = document.getElementById("drop-hint");
+  if (!hint) return;
+  hint.hidden = !state.dropping;
+  if (!state.dropping) return;
+  const { files, id } = state.dropping;
+  const what = files === 1 ? "1 file" : `${files} files`;
+  const device = state.status.devices.find((d) => d.id === id);
+  if (device) for (const e of document.querySelectorAll("[data-drop]")) if (e.dataset.drop === id) e.classList.add(device.connected ? "drop-here" : "drop-not");
+  hint.textContent = !device ? `Drop ${what} on a device to send` : device.connected ? `Send ${what} to ${device.name}` : `${device.name} isn't connected`;
 }
 
 let toastTimer;
@@ -1307,6 +1553,31 @@ document.addEventListener("click", (event) => {
     case "toggle-apps":
       state.appsOpen = state.appsOpen === id ? null : id;
       render();
+      break;
+    case "toggle-can":
+      state.canOpen = state.canOpen === id ? null : id;
+      render();
+      break;
+    case "install-for":
+      state.installFor = target.dataset.app;
+      render();
+      break;
+    case "glide-open":
+      state.glideChosen = id;
+      state.selection = { kind: "glide" };
+      render();
+      document.getElementById("content").scrollTop = 0;
+      if (!status.glide_setup_seen) openSetup(status, device);
+      break;
+    case "glide-cue":
+      status.glide_cue = target.dataset.app;
+      render();
+      send("set_glide_cue", { cue: status.glide_cue });
+      break;
+    case "media":
+      // Shown straight away; the device says so itself in a second or two.
+      if (target.dataset.media === "play_pause") changeDevice(id, (d) => (d.now_playing.is_playing = !d.now_playing.is_playing));
+      send("media", { device: id, action: target.dataset.media });
       break;
     case "glide-choose":
       state.glideChosen = id;
@@ -1414,13 +1685,13 @@ document.addEventListener("click", (event) => {
       break;
     case "forget":
       confirmDialog(`Forget ${device.name}?`, "It disconnects now and will need to be paired again from scratch.", "Forget", () => {
-        state.selection = { kind: "this" };
+        state.selection = { kind: "home" };
         send("forget", { device: id });
       });
       break;
     case "forget-all":
       confirmDialog(`Forget all ${status.devices.length} paired devices?`, "They disconnect now, and each one will need to be paired again from scratch.", "Forget all", () => {
-        state.selection = { kind: "this" };
+        state.selection = { kind: "home" };
         send("reset");
       });
       break;
